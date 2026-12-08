@@ -21,9 +21,9 @@
    const sent=st.pending;const data=await request(st,'/save',sent);
    if(data.saved!==true||data.client_seq<sent.seq)throw Error('云端尚未确认本次保存');
    if(st.pending?.seq===sent.seq){st.pending=null;localStorage.removeItem(pendingKey(st.id));}
-   st.credential.finished=['finished_with_placeholders','completed'].includes(data.status);if(st.credential.finished){st.pending=null;localStorage.removeItem(pendingKey(st.id));}persist(st);st.retry=1000;
+   st.credential.finished=['finished_with_placeholders','completed'].includes(data.status);if(st.credential.finished){st.pending=null;localStorage.removeItem(pendingKey(st.id));}st.credential.lastSavedSeq=sent.seq;st.credential.lastSavedAt=data.updated_at||new Date().toISOString();persist(st);st.retry=1000;
    status(st.id,st.pending?'正在自动保存…':st.credential.finished?'本次数据已保存到云端。':'已自动保存到云端。');
-  }catch(e){failed=true;status(st.id,'云端保存未成功：'+e.message+'。本机备份已保留，联网后会重试，请暂勿清除浏览器数据。',true);clearTimeout(st.timer);if(e.status!==403&&e.status!==400){st.timer=setTimeout(()=>flush(st),st.retry);st.retry=Math.min(st.retry*2,30000);}}
+  }catch(e){failed=true;status(st.id,'最新进度尚未保存：'+e.message+'。'+(st.credential.lastSavedSeq?'此前已确认保存的内容仍保留。':'')+'本机备份已保留，'+([400,403].includes(e.status)?'请联系研究者核对；':'联网后会重试；')+'请暂勿清除浏览器数据。',true);clearTimeout(st.timer);if(e.status!==403&&e.status!==400){st.timer=setTimeout(()=>flush(st),st.retry);st.retry=Math.min(st.retry*2,30000);}}
   finally{st.busy=false;if(!failed&&st.pending){clearTimeout(st.timer);st.timer=setTimeout(()=>flush(st),100);}}
  }
  window.AlienCloud={begin,queue,retry(){for(const st of states.values())flush(st);}};

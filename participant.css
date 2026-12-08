@@ -135,18 +135,20 @@ main{max-width:1000px;margin:30px auto 36px}
 
 /* Appearance only: retain the original animal nodes, sizes and motion keyframes. */
 .critter{position:relative;color:transparent;background:transparent!important}
-.critter::before{content:"";position:absolute;inset:0;pointer-events:none;background:url("assets/sub/sub-green.png") center/contain no-repeat}
-.critter.arriving::after{content:"";position:absolute;inset:0;pointer-events:none;background:url("assets/sub/sub-yellow.png") center/contain no-repeat;opacity:1}
+.critter.arriving::after{content:"";position:absolute;inset:0;pointer-events:none;background:url("assets/sub/sub-yellow-icon.png") center/contain no-repeat;opacity:1}
 .animal-motion[data-phase="running"] .critter.arriving::after{animation:sub-arriving-color 1.1s cubic-bezier(.2,.75,.25,1) var(--animal-delay,0ms) both}
 @keyframes sub-arriving-color{0%,40%{opacity:1}100%{opacity:0}}
 .departing-critter{background:transparent!important;color:transparent}
-.animal-alive-face{background:url("assets/sub/sub-green.png") center/contain no-repeat;color:transparent}
-.animal-dead-face{display:flex;align-items:center;justify-content:center;background:#edc1b8;color:#274e35;font-size:12px;line-height:1;padding-bottom:2px;-webkit-mask:url("assets/sub/sub-green.png") center/contain no-repeat;mask:url("assets/sub/sub-green.png") center/contain no-repeat}
+.animal-alive-face{background:none;color:transparent}
+.animal-dead-face{display:flex;align-items:center;justify-content:center;background:#edc1b8;color:#274e35;font-size:12px;line-height:1;padding-bottom:2px;-webkit-mask:url("assets/sub/sub-green-icon.png") center/contain no-repeat;mask:url("assets/sub/sub-green-icon.png") center/contain no-repeat}
 @media(prefers-reduced-motion:reduce){.critter.arriving::after{animation:none!important;opacity:0}}
 
-/* Stable mixed coat colors; position-based so feeding does not reshuffle the herd. */
-.critter:nth-child(4n+2)::before,.critter:nth-child(4n+3)::before{background-image:url("assets/sub/sub-yellow.png")}
-.departing-critter:nth-child(4n+2) .animal-alive-face,.departing-critter:nth-child(4n+3) .animal-alive-face{background-image:url("assets/sub/sub-yellow.png")}
+/* Stable mixed coats use lightweight images and a visible fallback if a download fails. */
+.animal-skin{position:absolute;inset:0;display:block;pointer-events:none}
+.animal-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.animal-image[hidden]{display:none}
+.animal-fallback{position:absolute;inset:2px;display:flex;align-items:center;justify-content:center;border:1px solid #567858;border-radius:48%;background:#bad7ac;color:#274e35;font-size:12px;line-height:1}
+.animal-skin[data-coat="yellow"] .animal-fallback{background:#f5dd8c}
+.animal-skin[data-ready="true"] .animal-fallback{visibility:hidden}
 
 /* Finalized study-two forms: source wording, raw values and full labels. */
 .study-questionnaire{max-width:850px;margin:26px auto}
