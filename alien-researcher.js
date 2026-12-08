@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const el=id=>document.getElementById(id);let games=[];
- const stages={final_recipe_selection:'历史单份食谱选择',final_recipe_display:'历史单份食谱展示',consent:'知情同意（占位）',ai_literacy:'AI素养',self_assessment:'自我评估',manipulation_check:'AI使用行为',agency:'代理感',visual_difference:'图形找不同',psychological_ownership:'心理所有权',learning_gain:'学习获得感',play:'投喂中',feedback:'查看投喂结果',test:'独立测试',done:'已完成',exited:'已退出并锁定'};
+ const stages={final_recipe_selection:'历史单份食谱选择',final_recipe_display:'历史单份食谱展示',consent:'知情同意',ai_literacy:'AI素养',self_assessment:'自我评估',manipulation_check:'AI使用行为',agency:'代理感',visual_difference:'图形找不同',psychological_ownership:'心理所有权',learning_gain:'学习获得感',play:'投喂中',feedback:'查看投喂结果',test:'独立测试',done:'已完成',exited:'已退出并锁定'};
  function valid(r){return r&&r.version==='0.6.0'&&typeof r.id==='string'&&['delegation','augmentation'].includes(r.mode)&&Array.isArray(r.rounds)&&r.rounds.length<=10;}
  function sources(r){const labels=r.rounds.map(x=>x.aiSource==='real'?'真实API':x.aiSource==='mock'?'模拟AI':x.aiUseStatus==='not_consulted'?'未咨询AI':x.aiUseStatus==='requested_without_reply'?'请求未获回复':x.aiSource).filter(Boolean);return [...new Set(labels)].join('、')||(r.rounds.length?'历史记录未注明':r.aiMode==='real'?'真实API模式（尚无投喂）':'模拟AI');}
  function render(){

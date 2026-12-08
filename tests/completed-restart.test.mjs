@@ -19,7 +19,7 @@ test('A, B and random completed walkthroughs restart from consent with a new ID 
    b.document.querySelector('[data-do=restart-walkthrough]').click();await settle(()=>read(b,entry).stage==='consent');
    const fresh=read(b,entry);assert.notEqual(fresh.id,previous.id);assert.equal(fresh.restart_of,previous.id);assert.equal(fresh.mode,previous.mode);assert.equal(fresh.is_test,true);assert.deepEqual(fresh.rounds,[]);assert.deepEqual(fresh.chatHistory,[]);assert.equal(fresh.tests,null);assert.equal(fresh.final_recipe_round,undefined);assert.equal(fresh.final_recipe,undefined);assert.equal(fresh.consent.obtained,false);
    const archives=Object.entries(b.w.localStorage).filter(([name])=>name.startsWith(archivePrefix));assert.equal(archives.length,1);assert.equal(archives[0][1],raw);assert.equal(b.w.localStorage.getItem(otherKey),other);
-   b.document.querySelector('[data-do=flow-next]').click();fillStudyForm(b);assert.equal(read(b,entry).stage,'play');assert.ok(b.document.getElementById('chatInput'));assert.equal(b.document.querySelector('[data-do=feed]').disabled,true);
+   b.document.querySelector('[data-do=consent-agree]').click();fillStudyForm(b);assert.equal(read(b,entry).stage,'play');assert.ok(b.document.getElementById('chatInput'));assert.equal(b.document.querySelector('[data-do=feed]').disabled,true);
    local=savedLocal(b);const resumed=browser('index',noCalls,{url:url(entry),local});try{assert.equal(read(resumed,entry).id,fresh.id);assert.equal(read(resumed,entry).stage,'play');assert.equal(resumed.document.querySelector('[data-do=restart-walkthrough]'),null);assert.deepEqual(resumed.errors,[]);}finally{resumed.close();}
    assert.deepEqual(b.errors,[]);
   }finally{b.close();}

@@ -8,7 +8,7 @@ const apiPrefix='/__preview/experiment-api';
 const dataPrefix='/__preview/alien-data';
 const assets=new Map([
  ['/assets/sub/sub-green.png','assets/sub/sub-green.png'],['/assets/sub/sub-yellow.png','assets/sub/sub-yellow.png'],
- ['/alien-cloud.js','alien-cloud.js'],['/study2-scales.js','study2-scales.js'],['/ownership-view.js','ownership-view.js'],
+ ['/consent-material.js','consent-material.js'],['/alien-cloud.js','alien-cloud.js'],['/study2-scales.js','study2-scales.js'],['/ownership-view.js','ownership-view.js'],
  ['/','index.html'],['/index.html','index.html'],['/alien-zoo.js','alien-zoo.js'],
  ['/participant.css','participant.css'],['/researcher.html','researcher.html'],
  ['/researcher.css','researcher.css'],['/researcher.js','researcher.js'],

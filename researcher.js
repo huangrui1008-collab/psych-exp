@@ -21,7 +21,7 @@ let operation = 0;
 const phases = ['前测','报告与 AI 对话','操纵检验','代理感','填充任务','报告心理所有权','学习获得感','脱机测试','自估正确率'];
 const groupLabel = g => g === 'A' ? 'A · 依赖型' : g === 'B' ? 'B · 增强型' : '未记录';
 const dateText = x => x && !Number.isNaN(Date.parse(x)) ? new Date(x).toLocaleString() : '未记录';
-const statusLabel = r => r.source==='alien'?((isDeploymentCheck(r)?'部署验收 · ':'')+(r.status==='finished_with_placeholders'?'流程走完（含占位）':r.status==='completed'?'已完成':r.status==='exited'?'已退出':'进行中')+' · '+(alienPhases[r.current_step]||r.current_step)+' · '+(r.data?.rounds?.length||0)+'/10轮'):(r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
+const statusLabel = r => r.source==='alien'?((isDeploymentCheck(r)?'部署验收 · ':'')+(r.status==='finished_with_placeholders'?'流程走完（含占位）':r.status==='completed'?'已完成':r.status==='exited'?'已退出':'进行中')+' · '+(alienPhases[r.current_step]||r.current_step)+' · '+(r.data?.rounds?.length||0)+'/10轮'+(r.data?.consent?.obtained===true?' · 已同意':r.data?.consent?.decision==='declined'?' · 未同意':' · 尚未取得同意')):(r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
 function normalize(row, source) {
   if(source==='alien')return {...row,source,data:row.record||{},completed_at:row.finished_at};
   if (source==='current') return {...row, source, group_name:row.group_name, data:row.record||{}};

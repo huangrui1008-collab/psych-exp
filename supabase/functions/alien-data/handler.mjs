@@ -1,3 +1,4 @@
+import {STUDY2_CONSENT} from '../_shared/consent-material.mjs';
 import {STUDY2_SCALES} from '../_shared/alien-scales.mjs';
 import {recipeOutcome} from '../experiment-api/game-plans.mjs';
 const owner='huangrui1008@gmail.com';
@@ -9,7 +10,7 @@ class DataError extends Error{constructor(status,message){super(message);this.st
 const fail=(status,message)=>{throw new DataError(status,message);};
 const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),b=>b.toString(16).padStart(2,'0')).join('');
 const validRecipe=x=>Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=6);
-export function validateSnapshot(record,row){
+export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
  if(!visibleStages.includes(record.stage)||!stages.includes(record.flow_current)||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
  let count=20;
@@ -35,8 +36,20 @@ export function validateSnapshot(record,row){
   const legacyPlaceholders=row.record_origin==='existing_browser'&&missing.every(stage=>record.flow_steps?.[stage]?.placeholder===true);
   if(record.rounds.length!==10||record.tests?.phase!=='complete'||stages.some(stage=>!record.flow_steps?.[stage])||missing.length&&!legacyPlaceholders)fail(400,'流程尚未完成，不能标记结束');
  }
- // Current materials still contain consent/self-assessment placeholders. No client can turn these into formal consent.
- return {...record,is_test:true,consent:{...record.consent,obtained:false},schema_version:'alien-zoo-cloud-v1'};
+ const consent=record.consent||{};let verifiedConsent={...consent,obtained:false};
+ if(consent.obtained===true){
+  if(consent.decision!=='agreed'||consent.material_version!==STUDY2_CONSENT.version||consent.text_sha256!==STUDY2_CONSENT.text_sha256||consent.source_pdf_sha256!==STUDY2_CONSENT.source_pdf_sha256||typeof consent.accepted_at!=='string'||Number.isNaN(Date.parse(consent.accepted_at)))fail(400,'知情同意版本或明确同意记录无效');
+  const previous=row.record?.consent;
+  if(previous?.obtained===true&&(previous.accepted_at!==consent.accepted_at||previous.material_version!==consent.material_version||previous.text_sha256!==consent.text_sha256))fail(409,'已记录的知情同意不能改写');
+  verifiedConsent={...consent,received_at:previous?.obtained===true&&previous.received_at?previous.received_at:receivedAt};
+ }else{
+  if(consent.obtained!=null&&consent.obtained!==false)fail(400,'知情同意选择无效');
+  if(row.record?.consent?.obtained===true)fail(409,'已同意的原始记录不能抹去；退出通过退出状态记录');
+  if(consent.material_version===STUDY2_CONSENT.version&&record.stage!=='consent'&&!(record.stage==='exited'&&record.exit_info?.kind==='declined_consent'))fail(400,'尚未明确同意，不能继续采集问卷或游戏作答');
+ }
+ // Self-assessment is still a placeholder. A real consent decision is preserved, while legacy records never acquire invented consent.
+ const retainedMetadata=Object.hasOwn(row.record||{},'consent_material_version')?{consent_material_version:row.record.consent_material_version}:{};
+ return {...record,is_test:true,consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
 }
 export function createAlienDataHandler({store,auth,ready,origins,random=()=>crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'A':'B',now=()=>new Date().toISOString()}){
  return async req=>{
@@ -47,7 +60,7 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
   try{
    const url=new URL(req.url),route=url.pathname.split('/alien-data')[1]||'/';
-   if(route==='/health'&&req.method==='GET')return await ready()?response({ready:true,version:'alien-zoo-cloud-v1'}):response({error:'游戏数据服务尚未完成设置'},503);
+   if(route==='/health'&&req.method==='GET')return await ready()?response({ready:true,version:'alien-zoo-cloud-v1',consent_material_version:STUDY2_CONSENT.version}):response({error:'游戏数据服务尚未完成设置'},503);
    if(route.startsWith('/research/')){
     const jwt=req.headers.get('Authorization')?.replace(/^Bearer /,'');const user=jwt?await auth(jwt):null;
     if(!user)fail(401,'请先登录研究者账号');
@@ -80,7 +93,7 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
    }
    if(!row)fail(409,'本次参与尚未登记');
    if(!Number.isSafeInteger(b.seq)||b.seq<1)fail(400,'保存版本无效');
-   const record=validateSnapshot(b.record,row),digest=await hash(JSON.stringify(record));
+   const record=validateSnapshot(b.record,row,now()),digest=await hash(JSON.stringify(record));
    if(b.seq===row.client_seq&&digest!==row.snapshot_hash)fail(409,'另一页面更新了本次记录，请关闭重复页面后刷新');
    if(b.seq<row.client_seq)fail(409,'当前页面记录较旧，请关闭重复页面后刷新');
    if(b.seq===row.client_seq)return response({saved:true,client_seq:row.client_seq,status:row.status});
