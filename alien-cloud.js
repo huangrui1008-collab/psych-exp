@@ -1,0 +1,33 @@
+'use strict';
+(()=>{
+ if(!APP_CONFIG.ALIEN_DATA_API_BASE)return;
+ const endpoint=APP_CONFIG.ALIEN_DATA_API_BASE,states=new Map();let active=null;
+ const credentialKey=id=>'az-cloud-v1-credential-'+id,pendingKey=id=>'az-cloud-v1-pending-'+id;
+ const status=(id,text,error=false)=>{if(active!==id)return;const el=document.getElementById('cloudSaveStatus');if(el){el.textContent=text;el.dataset.error=String(error);}};
+ function state(id){if(states.has(id))return states.get(id);let saved;try{saved=JSON.parse(localStorage.getItem(credentialKey(id))||'null');}catch{}
+  if(!saved){saved={token:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),seq:0,registered:false,finished:false};localStorage.setItem(credentialKey(id),JSON.stringify(saved));}
+  const st={id,credential:saved,busy:false,timer:null,retry:1000,pending:null};try{st.pending=JSON.parse(localStorage.getItem(pendingKey(id))||'null');}catch{}states.set(id,st);return st;
+ }
+ function persist(st){localStorage.setItem(credentialKey(st.id),JSON.stringify(st.credential));}
+ async function request(st,path,body){const r=await fetch(endpoint+path,{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY,'X-Participant-Token':st.credential.token},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});let value;try{value=await r.json();}catch{throw Error('数据服务未返回有效响应');}if(!r.ok){const e=Error(value.error||'保存暂未成功');e.status=r.status;throw e;}return value;}
+ async function register(st,entryMode,group,existing){const data=await request(st,'/start',{pid:st.id,entry_mode:entryMode,group,existing});st.credential.registered=true;st.credential.seq=Math.max(st.credential.seq,data.client_seq||0);st.credential.group=data.group;st.credential.entryMode=data.entry_mode;persist(st);return data;}
+ async function begin(id,entryMode,group){active=id;const st=state(id);status(id,'正在连接数据保存服务…');try{return await register(st,entryMode,group,false);}catch(e){status(id,'尚未开始：'+e.message+'。请重试。',true);throw e;}}
+ function queue(record){if(!record||record.kind!=='alien-zoo'||record.flow_version!=='alien-zoo-flow-v1')return;active=record.id;const st=state(record.id);if(st.credential.finished){status(record.id,'本次数据已保存到云端。');return;}
+  try{const seq=++st.credential.seq;persist(st);st.pending={pid:record.id,seq,record:JSON.parse(JSON.stringify(record))};localStorage.setItem(pendingKey(st.id),JSON.stringify(st.pending));status(st.id,'正在自动保存…');clearTimeout(st.timer);st.timer=setTimeout(()=>flush(st),600);}catch{status(st.id,'本机存储空间不足，请保持页面打开并联系研究者。',true);}
+ }
+ async function flush(st){if(st.busy||!st.pending)return;st.busy=true;let failed=false;
+  try{
+   if(!st.credential.registered){const r=st.pending.record;await register(st,r.entry_mode,r.mode==='delegation'?'A':'B',true);st.pending.seq=++st.credential.seq;persist(st);localStorage.setItem(pendingKey(st.id),JSON.stringify(st.pending));}
+   const sent=st.pending;const data=await request(st,'/save',sent);
+   if(data.saved!==true||data.client_seq<sent.seq)throw Error('云端尚未确认本次保存');
+   if(st.pending?.seq===sent.seq){st.pending=null;localStorage.removeItem(pendingKey(st.id));}
+   st.credential.finished=['finished_with_placeholders','completed'].includes(data.status);if(st.credential.finished){st.pending=null;localStorage.removeItem(pendingKey(st.id));}persist(st);st.retry=1000;
+   status(st.id,st.pending?'正在自动保存…':st.credential.finished?'本次数据已保存到云端。':'已自动保存到云端。');
+  }catch(e){failed=true;status(st.id,'云端保存未成功：'+e.message+'。本机备份已保留，联网后会重试，请暂勿清除浏览器数据。',true);clearTimeout(st.timer);if(e.status!==403&&e.status!==400){st.timer=setTimeout(()=>flush(st),st.retry);st.retry=Math.min(st.retry*2,30000);}}
+  finally{st.busy=false;if(!failed&&st.pending){clearTimeout(st.timer);st.timer=setTimeout(()=>flush(st),100);}}
+ }
+ window.AlienCloud={begin,queue,retry(){for(const st of states.values())flush(st);}};
+ window.addEventListener('online',()=>window.AlienCloud.retry());
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')window.AlienCloud.retry();});
+ window.addEventListener('pagehide',()=>{for(const st of states.values()){if(!st.credential.registered||!st.pending)continue;const body=JSON.stringify(st.pending);if(new TextEncoder().encode(body).length<60000)fetch(endpoint+'/save',{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY,'X-Participant-Token':st.credential.token},body,keepalive:true}).catch(()=>{});}});
+})();

@@ -1,0 +1,97 @@
+import {STUDY2_SCALES} from '../_shared/alien-scales.mjs';
+import {recipeOutcome} from '../experiment-api/game-plans.mjs';
+const owner='huangrui1008@gmail.com';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const tokenPattern=/^[0-9a-f]{64}$/;
+const stages=['consent','ai_literacy','feeding_game','independent_test','self_assessment','manipulation_check','agency','visual_difference','psychological_ownership','learning_gain'];
+const visibleStages=[...stages,'play','feedback','test','done','exited','final_recipe_selection','final_recipe_display'];
+class DataError extends Error{constructor(status,message){super(message);this.status=status;}}
+const fail=(status,message)=>{throw new DataError(status,message);};
+const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),b=>b.toString(16).padStart(2,'0')).join('');
+const validRecipe=x=>Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=6);
+export function validateSnapshot(record,row){
+ if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
+ if(!visibleStages.includes(record.stage)||!stages.includes(record.flow_current)||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
+ let count=20;
+ for(const [i,r]of record.rounds.entries()){
+  if(r.id!==`R${i+1}`||!validRecipe(r.x))fail(400,'实际投喂食谱格式无效');
+  const delta=recipeOutcome(r.x,record.difficulty),after=Math.max(0,count+delta);
+  if(r.delta!==delta||r.before!==count||r.after!==after)fail(400,'投喂结果与原有游戏规则不一致');
+  count=after;
+ }
+ if(record.pack!==count)fail(400,'动物数量与投喂记录不一致');
+ for(const [stage,cfg]of [...Object.entries(STUDY2_SCALES.scales),['visual_difference',STUDY2_SCALES.graphics]]){
+  const step=record.flow_steps?.[stage];if(!step)continue;
+  if(step.source_version&&step.source_version!==STUDY2_SCALES.version)fail(400,'作答版本不匹配');
+  for(const key of ['draft','responses'])if(step[key]!=null){
+   if(typeof step[key]!=='object'||Array.isArray(step[key]))fail(400,'量表作答格式无效');
+   for(const [id,v]of Object.entries(step[key]))if(!cfg.questions.some(q=>q.id===id)||!cfg.options.some(o=>o.value===v))fail(400,'量表作答超出原有量尺');
+   if(key==='responses'&&cfg.questions.some(q=>step[key][q.id]===undefined))fail(400,'已提交量表存在缺失作答');
+  }
+ }
+ if(record.ownership_target){const t=record.ownership_target;if(t.kind!=='all_executed_recipes'||t.participant_id!==row.pid||t.mode!==record.mode||t.source!=='rounds.x'||JSON.stringify(t.round_ids)!==JSON.stringify(record.rounds.map(r=>r.id))||record.rounds.length!==10)fail(400,'心理所有权食谱关联不一致');}
+ if(record.stage==='done'){
+  const missing=[...Object.keys(STUDY2_SCALES.scales),'visual_difference'].filter(stage=>!record.flow_steps?.[stage]?.responses);
+  const legacyPlaceholders=row.record_origin==='existing_browser'&&missing.every(stage=>record.flow_steps?.[stage]?.placeholder===true);
+  if(record.rounds.length!==10||record.tests?.phase!=='complete'||stages.some(stage=>!record.flow_steps?.[stage])||missing.length&&!legacyPlaceholders)fail(400,'流程尚未完成，不能标记结束');
+ }
+ // Current materials still contain consent/self-assessment placeholders. No client can turn these into formal consent.
+ return {...record,is_test:true,consent:{...record.consent,obtained:false},schema_version:'alien-zoo-cloud-v1'};
+}
+export function createAlienDataHandler({store,auth,ready,origins,random=()=>crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'A':'B',now=()=>new Date().toISOString()}){
+ return async req=>{
+  const origin=req.headers.get('Origin');const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type, apikey, Authorization, X-Participant-Token'};
+  const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
+  if(origin&&!origins.includes(origin))return response({error:'来源未获允许'},403);
+  if(origin)headers['Access-Control-Allow-Origin']=origin;
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+  try{
+   const url=new URL(req.url),route=url.pathname.split('/alien-data')[1]||'/';
+   if(route==='/health'&&req.method==='GET')return await ready()?response({ready:true,version:'alien-zoo-cloud-v1'}):response({error:'游戏数据服务尚未完成设置'},503);
+   if(route.startsWith('/research/')){
+    const jwt=req.headers.get('Authorization')?.replace(/^Bearer /,'');const user=jwt?await auth(jwt):null;
+    if(!user)fail(401,'请先登录研究者账号');
+    if(user.email?.trim().toLowerCase()!==owner||!user.email_confirmed_at||!await store.isResearcher(user.id))fail(403,'仅已授权的研究者可查看和下载');
+    if(req.method!=='GET')fail(405,'研究者接口仅允许读取');
+    if(route==='/research/schema')return response(await store.schema());
+    if(route!=='/research/records')fail(404,'接口不存在');
+    const source=url.searchParams.get('source')||'alien',offset=Number(url.searchParams.get('offset')||0),before=url.searchParams.get('before');
+    if(source!=='alien'||!Number.isSafeInteger(offset)||offset<0||before&&Number.isNaN(Date.parse(before)))fail(400,'分页参数无效');
+    const snapshot=before||now();const rows=await store.list(offset,201,snapshot);
+    return response({rows:rows.slice(0,200).map(({token_hash,snapshot_hash,...safe})=>safe),has_more:rows.length>200,offset,source:'alien',before:snapshot});
+   }
+   if(req.method!=='POST'||!['/start','/save'].includes(route))fail(404,'接口不存在');
+   if(Number(req.headers.get('Content-Length')||0)>1500000)fail(413,'记录过大');
+   const raw=await req.text();if(new TextEncoder().encode(raw).length>1500000)fail(413,'记录过大');
+   let b;try{b=JSON.parse(raw);}catch{fail(400,'请求格式无效');}
+   const token=req.headers.get('X-Participant-Token')||'';
+   if(!uuid.test(b?.pid||'')||!tokenPattern.test(token))fail(401,'本次参与凭据无效');
+   if(!await ready())fail(503,'游戏数据服务尚未完成设置');
+   const tokenHash=await hash(token);let row=await store.get(b.pid);
+   if(row&&row.token_hash!==tokenHash)fail(403,'参与凭据不匹配');
+   if(route==='/start'){
+    if(!row){
+     if(!['random','fixed'].includes(b.entry_mode)||b.entry_mode==='fixed'&&!['A','B'].includes(b.group)||b.existing===true&&!['A','B'].includes(b.group))fail(400,'分组入口无效');
+     if(!await store.quota('alien-data-start',5000))fail(429,'本日参与登记次数已达服务上限');
+     row=await store.create({pid:b.pid,token_hash:tokenHash,entry_mode:b.entry_mode,group_name:b.existing===true||b.entry_mode==='fixed'?b.group:random(),record_origin:b.existing===true?'existing_browser':'cloud_session'});
+     if(row.token_hash!==tokenHash)fail(403,'参与凭据不匹配');
+    }
+    return response({pid:row.pid,group:row.group_name,entry_mode:row.entry_mode,client_seq:row.client_seq,status:row.status});
+   }
+   if(!row)fail(409,'本次参与尚未登记');
+   if(!Number.isSafeInteger(b.seq)||b.seq<1)fail(400,'保存版本无效');
+   const record=validateSnapshot(b.record,row),digest=await hash(JSON.stringify(record));
+   if(b.seq===row.client_seq&&digest!==row.snapshot_hash)fail(409,'另一页面更新了本次记录，请关闭重复页面后刷新');
+   if(b.seq<row.client_seq)fail(409,'当前页面记录较旧，请关闭重复页面后刷新');
+   if(b.seq===row.client_seq)return response({saved:true,client_seq:row.client_seq,status:row.status});
+   if(row.status==='finished_with_placeholders'||row.status==='completed')fail(409,'云端流程已结束，不能覆盖原有作答');
+   if((row.record?.rounds?.length||0)>record.rounds.length||row.record?.rounds?.some((r,i)=>JSON.stringify(r)!==JSON.stringify(record.rounds[i])))fail(409,'原有投喂记录不能回退或改写');
+   for(const [stage,step]of Object.entries(row.record?.flow_steps||{}))if(step.responses&&JSON.stringify(step.responses)!==JSON.stringify(record.flow_steps?.[stage]?.responses))fail(409,'已提交作答不能改写');
+   if(!await store.quota('alien-data-save:'+row.pid+':'+Math.floor(Date.now()/60000),180))fail(429,'保存请求过于频繁，请稍后重试');
+   const status=record.stage==='done'?'finished_with_placeholders':record.stage==='exited'?'exited':'in_progress';
+   const updated=await store.update(row,{record,client_seq:b.seq,snapshot_hash:digest,status,current_step:record.flow_current,updated_at:now(),...(record.stage==='done'?{finished_at:now()}:{} )});
+   if(!updated)fail(409,'保存发生并发冲突，请重试');
+   return response({saved:true,pid:row.pid,client_seq:b.seq,status,updated_at:updated.updated_at});
+  }catch(e){return response({error:e instanceof DataError?e.message:'游戏数据暂时无法保存或读取，请重试'},e instanceof DataError?e.status:503);}
+ };
+}

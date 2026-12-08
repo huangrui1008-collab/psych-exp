@@ -28,7 +28,7 @@ export function fullRecord(){
 }
 export const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
 export async function settle(predicate){for(let i=0;i<80;i++){if(predicate())return;await tick();}throw new Error('Timed out waiting for expected UI state');}
-export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io/psych-exp/',session={},local={},mediaMatch=null}={}) {
+export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io/psych-exp/',session={},local={},mediaMatch=null,cloud=false}={}) {
   const errors=[];const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
   const html=fs.readFileSync(new URL('../'+name+'.html',import.meta.url),'utf8').replace(/<script[^>]+src=[^>]+><\/script>/g,'');
   const dom=new JSDOM(html,{url,runScripts:'dangerously',virtualConsole:vc});const w=dom.window;
@@ -40,7 +40,7 @@ export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io
   for(const [k,v]of Object.entries(session))w.sessionStorage.setItem(k,v);
   for(const [k,v]of Object.entries(local))w.localStorage.setItem(k,v);
   const captures=[];w.URL.createObjectURL=b=>{captures.push(b);return 'blob:test';};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=()=>{};
-  for(const file of (name==='index'?['config.js','study2-scales.js','ownership-view.js','alien-zoo.js']:['config.js','materials.js','researcher.js'])){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');w.document.body.appendChild(script);}
+  for(const file of (name==='index'?['config.js',...(cloud?['alien-cloud.js']:[]),'study2-scales.js','ownership-view.js','alien-zoo.js']:['config.js','materials.js','researcher.js'])){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');if(file==='config.js'){script.textContent=script.textContent.replace(/\"ALIEN_DATA_API_BASE\":\s*\"[^\"]+\",?/,'');if(cloud)script.textContent=script.textContent.replace('Object.freeze({','Object.freeze({\"ALIEN_DATA_API_BASE\":\"https://backend.test/functions/v1/alien-data\",');}w.document.body.appendChild(script);}
   w.confirm=()=>true;
   if(name==='researcher'){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../alien-researcher.js',import.meta.url),'utf8');w.document.body.appendChild(script);}
   return {dom,w,document:w.document,errors,captures,close:()=>w.close()};

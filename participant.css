@@ -229,3 +229,5 @@ main{max-width:1000px;margin:30px auto 36px}
 /* Statement text is always a visible, directly named part of its answer group. */
 .study-question-statement{display:block;min-width:0;visibility:visible;opacity:1}
 .study-question-text{display:block;position:static;width:auto;height:auto;clip:auto;overflow:visible;visibility:visible;opacity:1}
+
+.cloud-save-status{max-width:1024px;margin:12px auto 28px;padding:0 18px;color:#315b49;font-size:15px;line-height:1.6}.cloud-save-status[data-error="true"]{color:#9a2d25}

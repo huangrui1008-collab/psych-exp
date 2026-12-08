@@ -28,11 +28,13 @@ header small{color:#e0eee7;opacity:1}[hidden]{display:none!important}.preview-li
 <header><div><h1>外星饲养站</h1><small>Alien Zoo</small></div></header>
 <details class="card" id="gameConnection" hidden><summary>真实AI连接说明</summary><p>游戏使用服务器连接的真实AI，两组均可输入文字连续对话，无需研究者密码。密钥只保存在服务器。A组可获取完整食谱，B组获得分析线索和反馈。连接失败时显示重试提示，不使用模拟回复。</p></details>
 <main id="app"></main>
+<p id="cloudSaveStatus" class="cloud-save-status" role="status" aria-live="polite"></p>
 <!-- Adaptation of Alien Zoo; source, authors and CC BY 4.0 attribution retained in README.md. -->
 <div class="toast" id="toast" role="status"></div>
-<script src="config.js" defer></script>
+<script src="config.js?v=20261208-cloud" defer></script>
+<script src="alien-cloud.js?v=20261208-cloud" defer></script>
 <script src="study2-scales.js?v=20261208-formal" defer></script>
 <script src="ownership-view.js?v=20261208" defer></script>
-<script src="alien-zoo.js?v=20261208-no-scale-banner" defer></script>
+<script src="alien-zoo.js?v=20261208-cloud" defer></script>
 </body>
 </html>

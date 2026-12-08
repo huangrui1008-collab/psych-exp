@@ -9,3 +9,8 @@ verify_jwt = false
 # This read-only service validates Auth.getUser, confirmed owner email and UUID
 # membership inside the function. It exposes no participant or AI operations.
 verify_jwt = false
+
+[functions.alien-data]
+# Anonymous participants authenticate only their own writes with 256-bit credentials.
+# Research reads require Auth.getUser + confirmed owner email + server membership.
+verify_jwt = false

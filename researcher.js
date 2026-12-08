@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const ownerEmail = 'huangrui1008@gmail.com';
+const alienCloudMode=!!APP_CONFIG.ALIEN_DATA_API_BASE;
+const alienPhases={consent:'知情同意',ai_literacy:'AI素养',feeding_game:'喂养游戏',independent_test:'独立测试',self_assessment:'自我评估',manipulation_check:'AI使用行为',agency:'代理感',visual_difference:'图形判断',psychological_ownership:'心理所有权',learning_gain:'学习获得感'};
 const recoveryRedirect = 'https://huangrui1008-collab.github.io/psych-exp/researcher.html';
 let recoveryToken = '';
 // Consume recovery credentials before any requests; never retain them in the URL or storage.
@@ -19,8 +21,9 @@ let operation = 0;
 const phases = ['前测','报告与 AI 对话','操纵检验','代理感','填充任务','报告心理所有权','学习获得感','脱机测试','自估正确率'];
 const groupLabel = g => g === 'A' ? 'A · 依赖型' : g === 'B' ? 'B · 增强型' : '未记录';
 const dateText = x => x && !Number.isNaN(Date.parse(x)) ? new Date(x).toLocaleString() : '未记录';
-const statusLabel = r => (r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
+const statusLabel = r => r.source==='alien'?((r.status==='finished_with_placeholders'?'流程走完（含占位）':r.status==='completed'?'已完成':r.status==='exited'?'已退出':'进行中')+' · '+(alienPhases[r.current_step]||r.current_step)+' · '+(r.data?.rounds?.length||0)+'/10轮'):(r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
 function normalize(row, source) {
+  if(source==='alien')return {...row,source,data:row.record||{},completed_at:row.finished_at};
   if (source==='current') return {...row, source, group_name:row.group_name, data:row.record||{}};
   return {source,status:source==='legacy'?'legacy':'local',pid:row.pid||'未记录',group_name:row.group_name||row.group,entry_mode:row.entry_mode||'',created_at:row.started_at||'',updated_at:row.timestamp||'',data:row};
 }
@@ -46,9 +49,11 @@ function render() {
       ['本地导入 · B 组',records.filter(r=>r.group_name==='B').length],
       ['本地导入 · 未验证收件',records.length]
     ] : [
-      ['当前流程 · A 组',records.filter(r=>r.source==='current'&&r.group_name==='A').length],
-      ['当前流程 · B 组',records.filter(r=>r.source==='current'&&r.group_name==='B').length],
+      ['当前流程 · A 组',records.filter(r=>['current','alien'].includes(r.source)&&r.group_name==='A').length],
+      ['当前流程 · B 组',records.filter(r=>['current','alien'].includes(r.source)&&r.group_name==='B').length],
       ['当前流程 · 已完成',records.filter(r=>r.status==='completed').length],
+      ['流程走完 · 含占位',records.filter(r=>r.status==='finished_with_placeholders').length],
+      ['已退出',records.filter(r=>r.status==='exited').length],
       ['当前流程 · 进行中',records.filter(r=>r.status==='in_progress').length],
       ['历史提交 · 状态信息有限',records.filter(r=>r.source==='legacy').length],
       ['本地导入 · 未验证收件',records.filter(r=>r.source==='local').length]];
@@ -106,15 +111,17 @@ async function prepareRecovery() {
     $('savePassword').disabled=false;$('resetMessage').textContent='邮箱身份已验证，请设置至少8位的新密码。';
   } catch(error) {recoveryToken='';$('resetMessage').textContent='恢复链接验证失败：'+error.message+'。请返回登录，重新请求恢复邮件。';}
 }
-function research(path) {return jsonFetch(APP_CONFIG.RESEARCH_API_BASE+'/research/'+path,{headers:{apikey:APP_CONFIG.SUPABASE_KEY,Authorization:'Bearer '+accessToken}});}
+function research(path) {return jsonFetch((alienCloudMode?APP_CONFIG.ALIEN_DATA_API_BASE:APP_CONFIG.RESEARCH_API_BASE)+'/research/'+path,{headers:{apikey:APP_CONFIG.SUPABASE_KEY,Authorization:'Bearer '+accessToken}});}
 function clearView() {loaded=false;records=[];viewSource='';$('detail').textContent='';$('recordDetail').open=false;$('actualSchema').textContent='尚未连接，无法核对数据库实际列结构。';render();}
 async function loadCloud() {
   const op=++operation;clearView();$('scope').textContent='正在完整读取云端记录，读取失败不会显示部分人数。';$('refresh').disabled=true;
   try {
     const all=[];
-    for (const source of ['current','legacy']) {
+    for (const source of (alienCloudMode?['alien']:['current','legacy'])) {
+      let before='';
       for (let offset=0;;offset+=200) {
-        const page=await research('records?source='+source+'&offset='+offset);
+        const page=await research('records?source='+source+'&offset='+offset+(before?'&before='+encodeURIComponent(before):''));
+        before=page.before||before;
         if (op!==operation) return;
         all.push(...page.rows.map(r=>normalize(r,source)));
         if (!page.has_more) break;
@@ -164,8 +171,10 @@ function flatten(value,prefix='',out={}) {
 function download(name,content,type) {
   const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-$('exportJson').addEventListener('click',()=>download('study2-'+viewSource+'.json',JSON.stringify({exported_at:new Date().toISOString(),scope:viewSource,filters:{group:$('groupFilter').value,status:$('statusFilter').value,source:$('sourceFilter').value},records:filtered()},null,2),'application/json'));
-$('exportCsv').addEventListener('click',()=>{
+async function authorizeExport(){try{await research('schema');return true;}catch(e){clearView();$('authMessage').textContent='导出授权未通过：'+e.message;return false;}}
+$('exportJson').addEventListener('click',async()=>{if(alienCloudMode&&!await authorizeExport())return;download('study2-'+viewSource+'.json',JSON.stringify({exported_at:new Date().toISOString(),scope:viewSource,filters:{group:$('groupFilter').value,status:$('statusFilter').value,source:$('sourceFilter').value},records:filtered()},null,2),'application/json');});
+$('exportCsv').addEventListener('click',async()=>{
+  if(alienCloudMode&&!await authorizeExport())return;
   const flat=filtered().map(r=>flatten({source:r.source,pid:r.pid,group_name:r.group_name,entry_mode:r.entry_mode,status:r.status,current_step:r.current_step,created_at:r.created_at,updated_at:r.updated_at,completed_at:r.completed_at,data:r.data}));
   const keys=[...new Set(flat.flatMap(r=>Object.keys(r)))];
   download('study2-'+viewSource+'.csv','\uFEFF'+[keys.map(csvCell).join(','),...flat.map(r=>keys.map(k=>csvCell(r[k])).join(','))].join('\r\n'),'text/csv;charset=utf-8');
@@ -192,6 +201,7 @@ $('importFile').addEventListener('change',async e=>{
   finally {e.target.value='';}
 });
 function dictionary() {
+  if(alienCloudMode){const p=document.createElement('p');p.textContent='每条记录关联参与编号、A/B组、入口方式、服务器登记/保存时间、当前环节、10轮实际投喂、完整对话、独立测试和各量表原始作答。responses为已提交回答，draft为尚未提交选择。心理所有权评价对象为全部10轮实际食谱；不计算未确定的总分或反向分。JSON保留完整记录；CSV展开作答字段，并保留完整记录数组。服务器校验逐轮投喂结果；独立测试score是原页面计算值。旧浏览器补传会标记existing_browser，不伪造此前云端收件时间。';$('dictionary').appendChild(p);return;}
   const fields=[['pid / group_name / entry_mode','匿名参与编号、组别、随机或固定分配'],['status / current_step / created_at / updated_at / completed_at','同意参与后建档、阶段、服务端开始/保存/完成时间'],['essay / chatHistory','任务形成的报告与 AI 对话原始记录'],['duration / timestamp / step_times','总时长（秒）、最终提交时间、浏览器阶段进入时间（未经服务器验证）'],['offline_test_responses / offline_test_score','10题原始选项与服务端计算正确数（0–10）；未完成时不计分'],['self_estimate','原有四档自估正确数'],['is_test / test_label','本人试跑标记；这类记录用于程序验收，不能混入正式样本'],['schema_version','study2-report-v2；历史记录可能缺失']];
   const table=document.createElement('table');
   for(const [key,desc]of fields){const tr=document.createElement('tr');for(const value of [key,desc]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}table.appendChild(tr);}$('dictionary').appendChild(table);
@@ -204,4 +214,8 @@ function dictionary() {
 }
 dictionary();render();
 prepareRecovery();
-jsonFetch(APP_CONFIG.RESEARCH_API_BASE+'/health',{headers:{apikey:APP_CONFIG.SUPABASE_KEY}}).then(()=>{$('connection').textContent='研究服务已连接。请登录后查看云端数据。';}).catch(()=>{$('connection').textContent='安全后端暂未连接或尚未完成设置。当前不能查看云端汇总；仍可核对字段、导入本地备份。';});
+jsonFetch((alienCloudMode?APP_CONFIG.ALIEN_DATA_API_BASE:APP_CONFIG.RESEARCH_API_BASE)+'/health',{headers:{apikey:APP_CONFIG.SUPABASE_KEY}}).then(()=>{$('connection').textContent='研究服务已连接。请登录后查看云端数据。';}).catch(()=>{$('connection').textContent='安全后端暂未连接或尚未完成设置。当前不能查看云端汇总；仍可核对字段、导入本地备份。';});
+
+// Refresh only the authorized game cloud view; imported backups remain in the selected view.
+let alienRefreshBusy=false;const alienRefreshTimer=alienCloudMode?setInterval(async()=>{if(!accessToken||viewSource!=='cloud'||document.visibilityState==='hidden'||alienRefreshBusy)return;alienRefreshBusy=true;try{await loadCloud();}catch(e){$('authMessage').textContent=e.message;}finally{alienRefreshBusy=false;}},20000):null;
+window.addEventListener('pagehide',()=>{if(alienRefreshTimer)clearInterval(alienRefreshTimer);});
