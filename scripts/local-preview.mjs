@@ -6,12 +6,14 @@ import path from 'node:path';
 const projectRoot=fileURLToPath(new URL('../',import.meta.url));
 const apiPrefix='/__preview/experiment-api';
 const assets=new Map([
+ ['/assets/sub/sub-green.png','assets/sub/sub-green.png'],['/assets/sub/sub-yellow.png','assets/sub/sub-yellow.png'],
+ ['/study2-scales.js','study2-scales.js'],['/ownership-view.js','ownership-view.js'],
  ['/','index.html'],['/index.html','index.html'],['/alien-zoo.js','alien-zoo.js'],
  ['/participant.css','participant.css'],['/researcher.html','researcher.html'],
  ['/researcher.css','researcher.css'],['/researcher.js','researcher.js'],
  ['/alien-researcher.js','alien-researcher.js'],['/materials.js','materials.js']
 ]);
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
+const types={'.png':'image/png','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
 
 function answer(res,status,body,type='application/json; charset=utf-8'){
  res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});

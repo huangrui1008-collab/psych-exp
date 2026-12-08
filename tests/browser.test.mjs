@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {browser,fixture,settle,tick,enterGame} from './helpers.mjs';
+import {browser,fixture,settle,tick,enterGame,fillStudyForm} from './helpers.mjs';
 import {createGameCapabilities} from '../supabase/functions/experiment-api/game-chat.mjs';
 const noNetwork=async()=>{throw Error('offline');};
 const chatNetwork=async(url,init={})=>{if(String(url).endsWith('/game/access'))return new Response(JSON.stringify({token:'test-game-token',expires_in:7200}));const b=JSON.parse(init.body);return new Response(JSON.stringify({source:'real',text:'真实接口格式的测试回应：'+b.messages.at(-1).content,model:'test-model',...(b.mode==='delegation'?{recipe:[2,4,3,1,2]}:{})}));};
@@ -25,10 +25,7 @@ async function completeGame(b){
   for(const select of form.querySelectorAll('select'))select.selectedIndex=1;
   form.dispatchEvent(new b.w.Event('submit',{cancelable:true}));
  }
- while(b.document.querySelector('[data-do=flow-next]'))b.document.querySelector('[data-do=flow-next]').click();
- const choice=b.document.querySelector('[name=final_recipe_round][value=2]');choice.checked=true;choice.dispatchEvent(new b.w.Event('change',{bubbles:true}));b.document.getElementById('finalRecipeForm').dispatchEvent(new b.w.Event('submit',{cancelable:true}));
- await new Promise(resolve=>setTimeout(resolve,1550));press(b,'recipe-display-next');
- while(b.document.querySelector('[data-do=flow-next]'))b.document.querySelector('[data-do=flow-next]').click();
+ for(let i=0;i<10&&game(b).stage!=='done';i++){if(b.document.getElementById('studyForm'))fillStudyForm(b);else press(b,'flow-next');}
  assert.equal(game(b).stage,'done');assert.equal(game(b).rounds.length,10);assert.equal(game(b).is_test,true);
  assert.match(b.document.getElementById('app').textContent,/本次流程核对结束/);
  assert.equal(b.document.querySelector('[data-do=reset]'),null);assert.deepEqual(b.errors,[]);

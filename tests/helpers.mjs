@@ -40,11 +40,12 @@ export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io
   for(const [k,v]of Object.entries(session))w.sessionStorage.setItem(k,v);
   for(const [k,v]of Object.entries(local))w.localStorage.setItem(k,v);
   const captures=[];w.URL.createObjectURL=b=>{captures.push(b);return 'blob:test';};w.URL.revokeObjectURL=()=>{};w.HTMLAnchorElement.prototype.click=()=>{};
-  for(const file of (name==='index'?['config.js','alien-zoo.js']:['config.js','materials.js','researcher.js'])){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');w.document.body.appendChild(script);}
+  for(const file of (name==='index'?['config.js','study2-scales.js','ownership-view.js','alien-zoo.js']:['config.js','materials.js','researcher.js'])){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');w.document.body.appendChild(script);}
   w.confirm=()=>true;
   if(name==='researcher'){const script=w.document.createElement('script');script.textContent=fs.readFileSync(new URL('../alien-researcher.js',import.meta.url),'utf8');w.document.body.appendChild(script);}
   return {dom,w,document:w.document,errors,captures,close:()=>w.close()};
 }
 export function fetchHandler(handler){return (url,init={})=>handler(new Request(url,{...init,headers:{Origin:'https://huangrui1008-collab.github.io',...init.headers}}));}
 
-export function enterGame(b){b.document.querySelector('[data-do=start]').click();for(let i=0;i<2;i++){const next=b.document.querySelector('[data-do=flow-next]');if(!next)throw Error('Expected pre-game flow step');next.click();}}
+export function fillStudyForm(b){const form=b.document.getElementById('studyForm');if(!form)throw Error('Expected study questionnaire');for(const name of new Set([...form.querySelectorAll('input[type=radio]')].map(input=>input.name))){const input=form.querySelector('input[name="'+name+'"]');input.checked=true;input.dispatchEvent(new b.w.Event('change',{bubbles:true}));}form.dispatchEvent(new b.w.Event('submit',{bubbles:true,cancelable:true}));}
+export function enterGame(b){b.document.querySelector('[data-do=start]').click();b.document.querySelector('[data-do=flow-next]').click();fillStudyForm(b);}

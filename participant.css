@@ -132,3 +132,100 @@ main{max-width:1000px;margin:30px auto 36px}
 @keyframes recipe-reveal{0%{opacity:0;transform:scale(.98)}45%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:scale(1)}}
 @media(max-width:600px){.final-recipe-options{grid-template-columns:1fr}.final-recipe-option{padding:15px}.final-selection #confirmFinalRecipe{width:100%}}
 @media(prefers-reduced-motion:reduce){.recipe-reveal{animation:none}}
+
+/* Appearance only: retain the original animal nodes, sizes and motion keyframes. */
+.critter{position:relative;color:transparent;background:transparent!important}
+.critter::before{content:"";position:absolute;inset:0;pointer-events:none;background:url("assets/sub/sub-green.png") center/contain no-repeat}
+.critter.arriving::after{content:"";position:absolute;inset:0;pointer-events:none;background:url("assets/sub/sub-yellow.png") center/contain no-repeat;opacity:1}
+.animal-motion[data-phase="running"] .critter.arriving::after{animation:sub-arriving-color 1.1s cubic-bezier(.2,.75,.25,1) var(--animal-delay,0ms) both}
+@keyframes sub-arriving-color{0%,40%{opacity:1}100%{opacity:0}}
+.departing-critter{background:transparent!important;color:transparent}
+.animal-alive-face{background:url("assets/sub/sub-green.png") center/contain no-repeat;color:transparent}
+.animal-dead-face{display:flex;align-items:center;justify-content:center;background:#edc1b8;color:#274e35;font-size:12px;line-height:1;padding-bottom:2px;-webkit-mask:url("assets/sub/sub-green.png") center/contain no-repeat;mask:url("assets/sub/sub-green.png") center/contain no-repeat}
+@media(prefers-reduced-motion:reduce){.critter.arriving::after{animation:none!important;opacity:0}}
+
+/* Stable mixed coat colors; position-based so feeding does not reshuffle the herd. */
+.critter:nth-child(4n+2)::before,.critter:nth-child(4n+3)::before{background-image:url("assets/sub/sub-yellow.png")}
+.departing-critter:nth-child(4n+2) .animal-alive-face,.departing-critter:nth-child(4n+3) .animal-alive-face{background-image:url("assets/sub/sub-yellow.png")}
+
+/* Finalized study-two forms: source wording, raw values and full labels. */
+.study-questionnaire{max-width:850px;margin:26px auto}
+.study-instructions{font-size:18px;line-height:1.75;color:#20302a;white-space:pre-wrap}
+.study-lead-in{font-size:18px;font-weight:600;margin:22px 0}
+.study-question{min-width:0;margin:26px 0;padding:18px 14px;border:1px solid #c9dbcf;border-radius:10px}
+.study-question legend{font-size:17px;line-height:1.7;padding:0 6px;font-weight:500;max-width:100%}
+.study-response-options{display:grid;grid-template-columns:repeat(var(--option-count),minmax(0,1fr));gap:7px;margin-top:6px;align-items:stretch}
+.study-response{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;padding:10px 4px;border:1px solid #dce6dc;border-radius:8px;cursor:pointer;min-width:0;color:#244f45}
+.study-response:has(input:checked){background:#e5f0e6;border-color:#256b57;box-shadow:inset 0 0 0 1px #256b57}
+.study-response input{width:19px;height:19px;margin:0;accent-color:#256b57}
+.study-response-value{font-size:16px;line-height:1.4}
+.study-response-label{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.study-symbol-pair{display:grid;gap:12px;text-align:center;margin:14px 0 20px;font-family:"Arial Unicode MS","Apple Symbols",sans-serif;font-size:30px;letter-spacing:.18em;line-height:1.5}
+.ownership-introduction{margin-bottom:18px}
+.ownership-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:start;gap:18px}
+.ownership-layout>.card{min-width:0;margin:0;padding:18px}
+.ownership-review{position:sticky;top:16px}
+.ownership-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px}
+.ownership-panel-heading h2{font-size:19px;margin:0}
+.ownership-recipe-list{max-height:calc(100dvh - 190px);min-height:180px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}
+.ownership-recipe-list:focus-visible{outline:3px solid #d49b4b;outline-offset:3px}
+.ownership-recipe-grid{display:grid;grid-template-columns:1fr;gap:10px;min-width:0}
+.ownership-recipe-card{padding:12px;border:1px solid #c8d9cd;border-radius:10px;min-width:0;background:#fff}
+.ownership-recipe-card h3{font-size:16px;margin:0 0 8px}
+.ownership-recipe-card .recipe-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.ownership-recipe-card .food{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:3px;min-width:0;white-space:nowrap;font-size:14px;line-height:1.4;padding:6px 4px;border-radius:6px}
+.ownership-recipe-card .food .emoji{font-size:16px}.ownership-recipe-card .food b{font-size:15px;white-space:nowrap}
+.ownership-open,.ownership-close{display:none}
+.ownership-questionnaire .study-question{padding-left:6px;padding-right:6px}
+.ownership-questionnaire .study-response-options{gap:4px}.ownership-questionnaire .study-response{padding-left:2px;padding-right:2px}
+@media(max-width:800px){
+ .study-instructions{font-size:17px}.study-questionnaire{padding:18px}.study-question{padding:14px 7px}.study-response-options{gap:4px}.study-response{padding:10px 2px}
+ .ownership-introduction{padding:18px;margin-bottom:14px}.ownership-layout{display:block}.ownership-layout>.ownership-questionnaire{padding:18px}
+ .ownership-open{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;font-size:17px;margin:0 0 20px}
+ .ownership-layout>.ownership-review{display:none}
+ .ownership-layout>.ownership-review[data-open="true"]{position:fixed;display:flex;flex-direction:column;left:0;right:0;top:var(--ownership-top,0px);height:var(--ownership-height,100dvh);z-index:70;background:#fff;border:0;border-radius:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);margin:0}
+ .ownership-panel-heading{flex:none;padding:12px 16px;border-bottom:1px solid #dce6dc}.ownership-close{display:block;min-height:44px;font-size:16px;white-space:nowrap}
+ .ownership-recipe-list{flex:1;min-height:0;max-height:none;padding:12px 12px 20px;scrollbar-gutter:auto;-webkit-overflow-scrolling:touch}
+}
+@media(max-width:360px){.study-questionnaire,.ownership-layout>.ownership-questionnaire{padding:14px}.study-question{padding:12px 3px}.study-response-options{gap:2px}.study-response{padding:8px 1px}.ownership-recipe-list{padding-left:8px;padding-right:8px}.ownership-recipe-card{padding:10px}.ownership-recipe-card .recipe-mini{gap:4px}.ownership-recipe-card .food{grid-template-columns:14px minmax(0,1fr) auto;gap:2px;padding-left:2px;padding-right:2px}.ownership-recipe-card .food .emoji{font-size:14px}}
+
+/* Readable questionnaire rows, with a matrix only when the form itself is wide. */
+.study-questionnaire{max-width:1040px;padding:26px}
+.study-questionnaire,.ownership-questionnaire{container-type:inline-size;container-name:studyform}
+.study-question{border:0;border-bottom:1px solid #dfe8e1;border-radius:0;margin:0;padding:22px 10px;min-width:0;scroll-margin-top:140px}
+.study-question:nth-of-type(even){background:#f8faf8}
+.study-question-body{display:block;min-width:0}
+.study-question-text{margin:0 0 16px;font-size:18px;font-weight:500;line-height:1.75;color:#20302a;overflow-wrap:break-word}
+.study-question-answers{min-width:0}
+.study-response-options{display:grid;grid-template-columns:repeat(var(--option-count),minmax(0,1fr));gap:5px;margin:0;align-items:stretch}
+.study-response{gap:8px;padding:10px 2px;min-height:64px;border:1px solid transparent;border-radius:8px;justify-content:center;color:#203f32;background:transparent}
+.study-response input{width:22px;height:22px;margin:0;flex:none;accent-color:#235e4c}
+.study-response-value{font-size:17px;line-height:1.3;font-weight:500}
+.study-form-likert .study-response-label{display:none}
+.study-response:has(input:checked){border:2px solid #235e4c;padding:9px 1px;background:#e8f1e9;box-shadow:none}
+.study-response:has(input:focus-visible){outline:2px solid #d49b4b;outline-offset:2px}
+.study-scale-endpoints{display:flex;justify-content:space-between;gap:18px;font-size:14px;line-height:1.6;margin:8px 2px 0;color:#476355}
+.study-scale-endpoints span{max-width:48%}.study-scale-endpoints span:last-child{text-align:right}
+.study-scale-head{display:none}
+.study-question[data-missing="true"]{box-shadow:inset 3px 0 #b2372a;background:#fff8f4}
+.study-form-graphics .study-response{border-color:#c9d9cd;min-height:48px}
+.ownership-questionnaire .study-question{padding:22px 8px}
+@container studyform (min-width:700px){
+ .study-scale-head{display:grid;grid-template-columns:minmax(230px,38%) minmax(0,1fr);gap:16px;position:sticky;top:0;z-index:8;background:#fff;padding:14px 10px;border-bottom:1px solid #bccfc1;align-items:end}
+ .study-scale-head-options{display:grid;grid-template-columns:repeat(var(--option-count),minmax(0,1fr));gap:5px;min-width:0}
+ .study-scale-head-options>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;min-height:66px;text-align:center;color:#314f40}
+ .study-scale-head-options b{font-size:16px;line-height:1.4;font-weight:600}
+ .study-scale-head-options span{font-size:14px;line-height:1.55;word-break:keep-all;overflow-wrap:normal}
+ .study-form-likert .study-question-body{display:grid;grid-template-columns:minmax(230px,38%) minmax(0,1fr);gap:16px;align-items:center}
+ .study-form-likert .study-question-text{margin:0}
+ .study-form-likert .study-response{min-height:52px}
+ .study-form-likert .study-response-value,.study-form-likert .study-scale-endpoints{display:none}
+}
+@media(max-width:800px){.study-questionnaire{padding:18px}.study-question{padding:20px 6px}.study-question-text{font-size:18px}.study-response-options{gap:4px}}
+@media(max-width:360px){.study-questionnaire{padding:14px}.study-question,.ownership-questionnaire .study-question{padding:18px 3px}.study-response-options{gap:2px}.study-response{min-height:62px}.study-scale-endpoints{font-size:14px}}
+
+#studyFormError{font-size:16px;line-height:1.6;margin:18px 0 0}
+
+/* Statement text is always a visible, directly named part of its answer group. */
+.study-question-statement{display:block;min-width:0;visibility:visible;opacity:1}
+.study-question-text{display:block;position:static;width:auto;height:auto;clip:auto;overflow:visible;visibility:visible;opacity:1}
