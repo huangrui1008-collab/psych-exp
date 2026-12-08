@@ -84,7 +84,12 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
    if(b.seq===row.client_seq&&digest!==row.snapshot_hash)fail(409,'另一页面更新了本次记录，请关闭重复页面后刷新');
    if(b.seq<row.client_seq)fail(409,'当前页面记录较旧，请关闭重复页面后刷新');
    if(b.seq===row.client_seq)return response({saved:true,client_seq:row.client_seq,status:row.status});
-   if(row.status==='finished_with_placeholders'||row.status==='completed')fail(409,'云端流程已结束，不能覆盖原有作答');
+   if(row.status==='finished_with_placeholders'||row.status==='completed'){
+    if(digest!==row.snapshot_hash)fail(409,'云端流程已结束，不能覆盖原有作答');
+    const acknowledged=await store.update(row,{client_seq:b.seq});
+    if(!acknowledged)fail(409,'保存确认发生并发冲突，请重试');
+    return response({saved:true,pid:row.pid,client_seq:b.seq,status:row.status,updated_at:row.updated_at});
+   }
    if((row.record?.rounds?.length||0)>record.rounds.length||row.record?.rounds?.some((r,i)=>JSON.stringify(r)!==JSON.stringify(record.rounds[i])))fail(409,'原有投喂记录不能回退或改写');
    for(const [stage,step]of Object.entries(row.record?.flow_steps||{}))if(step.responses&&JSON.stringify(step.responses)!==JSON.stringify(record.flow_steps?.[stage]?.responses))fail(409,'已提交作答不能改写');
    if(!await store.quota('alien-data-save:'+row.pid+':'+Math.floor(Date.now()/60000),180))fail(429,'保存请求过于频繁，请稍后重试');

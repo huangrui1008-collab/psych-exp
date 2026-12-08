@@ -54,3 +54,7 @@ test('historical finished placeholder records can be uploaded as existing-browse
  await f.req('/start',{pid,entry_mode:'fixed',group:'B',existing:true},token);assert.equal((await f.req('/save',{pid,seq:1,record:r},token)).status,200);assert.equal(f.rows.get(pid).status,'finished_with_placeholders');assert.equal(f.rows.get(pid).record.flow_steps.agency.responses,null);assert.equal(f.rows.get(pid).record_origin,'existing_browser');
  const next=crypto.randomUUID();await f.req('/start',{pid:next,entry_mode:'fixed',group:'B'},token);const forged={...r,id:next};assert.equal((await f.req('/save',{pid:next,seq:1,record:forged},token)).status,400);
 });
+
+test('completion acknowledgment can be recovered after response loss without overwriting final data',async()=>{
+ const f=cloudFixture(),pid=crypto.randomUUID(),token='8'.repeat(64);await f.req('/start',{pid,entry_mode:'fixed',group:'A'},token);const record=cloudRecord(pid,'A',true);await f.req('/save',{pid,seq:1,record},token);const before=structuredClone(f.rows.get(pid).record);const response=await f.req('/save',{pid,seq:2,record},token);assert.equal(response.status,200);assert.equal((await response.json()).saved,true);assert.deepEqual(f.rows.get(pid).record,before);assert.equal(f.rows.get(pid).client_seq,2);
+});

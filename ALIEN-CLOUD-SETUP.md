@@ -13,7 +13,7 @@
 CLI 部署方式（仅在已由本人登录 Supabase CLI 的情况下）：
 
 ```sh
-supabase functions deploy alien-data --project-ref moryybvgocdtevhmaqyd --no-verify-jwt
+supabase functions deploy alien-data --remote=moryybvgocdtevhmaqyd --no-verify-jwt --use-api --yes
 ```
 
 ## 自动保存与权限
@@ -32,3 +32,7 @@ supabase functions deploy alien-data --project-ref moryybvgocdtevhmaqyd --no-ver
 `npm test` 包含参与者凭据隔离、只允许已确认邮箱和名单、匿名直读拒绝、迁移重复执行/保留旧数据、A/B完整流程、断网恢复、各题/食谱关联、205条分页及授权撤销后阻止导出。
 
 撤回网页中的 ALIEN_DATA_API_BASE 可以退回原本机保存方式；新增表及既有数据保留，不能通过删除表来回退。原 experiment-api 与 research-api 继续独立运行。
+
+## 2026年12月8日线上后台验收
+
+已通过 Supabase CLI 3.5.0 核对原 psych-exp 项目并应用新增表迁移；alien-data 已部署。原报告表仍保留1条原有记录，研究者账号已确认且在名单中。A、B、随机入口各新增1条 test_label=cloud-deployment-verification-20261208 的验收记录，真实入库的草稿值和组别已通过只读查询核对。匿名研究记录/字段接口、无效登录与匿名直读表均返回401；跨参与者保存及不允许来源返回403。验收记录默认在工作台隐藏，不计入参与统计；研究者可勾选显示后核对和导出。前端发布成功与否应以公开 config.js 和网页文件实际内容核对，不能只凭本机启用状态判断。

@@ -31,7 +31,7 @@
 <p id="scope" role="status">尚未读取数据；不能据此判断参与人数。</p>
 <div id="metrics" class="metrics" hidden></div>
 <div class="toolbar"><label>组别<select id="groupFilter"><option value="">全部组别</option><option>A</option><option>B</option></select></label><label>状态<select id="statusFilter"><option value="">全部状态</option><option value="in_progress">进行中（未收到最终提交）</option><option value="completed">已完成</option><option value="finished_with_placeholders">流程走完（含占位）</option><option value="exited">已退出</option><option value="legacy">历史提交（缺少过程状态）</option><option value="local">本地备份（未验证云端收件）</option></select></label><label>来源<select id="sourceFilter"><option value="">全部来源</option><option value="alien">Alien Zoo 云端</option><option value="current">旧报告流程</option><option value="legacy">历史表</option><option value="local">本地导入</option></select></label></div>
-<div class="toolbar"><button id="exportCsv" disabled>导出筛选结果 CSV</button><button id="exportJson" disabled>导出筛选结果 JSON</button><span id="rowCount"></span></div>
+<div class="toolbar"><button id="exportCsv" disabled>导出筛选结果 CSV</button><button id="exportJson" disabled>导出筛选结果 JSON</button><label><input id="includeQA" type="checkbox">显示部署验收记录（不计入参与统计）</label><span id="rowCount"></span></div>
 <div class="table-wrap"><table><thead><tr><th>参与编号</th><th>组别 / 支持方式</th><th>分配方式</th><th>状态 / 当前阶段</th><th>开始 / 最后保存</th><th>核对</th></tr></thead><tbody id="rows"><tr><td colspan="6">暂无已加载的数据</td></tr></tbody></table></div>
 <p class="muted">“进行中”表示尚未收到流程结束记录，不代表被试仍在线。当前材料仍含知情同意和自我评估占位，走完会标记“流程走完（含占位）”。云端视图每20秒刷新；可按组别、状态筛选并导出。</p>
 <details id="recordDetail"><summary>记录详情</summary><pre id="detail"></pre></details>

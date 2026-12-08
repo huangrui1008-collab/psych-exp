@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {browser,settle,fillStudyForm} from './helpers.mjs';import {cloudFixture} from './cloud-helpers.mjs';
+import {browser,settle,fillStudyForm} from './helpers.mjs';import {cloudFixture,cloudRecord} from './cloud-helpers.mjs';
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status});
 function network(f,{offline=()=>false,deny=()=>false}={}){return async(url,init={})=>{
  const u=String(url);
@@ -35,4 +35,9 @@ test('root assignment uses server random, existing fixed group survives refresh,
 });
 test('revoked owner authorization clears the view and blocks download even after a previous successful login',async()=>{
  const f=cloudFixture();await f.req('/start',{pid:crypto.randomUUID(),entry_mode:'fixed',group:'A'},'f'.repeat(64));let deny=false;const d=browser('researcher',network(f,{deny:()=>deny}),{cloud:true});try{d.document.getElementById('password').value='test';d.document.getElementById('loginForm').dispatchEvent(new d.w.Event('submit',{cancelable:true}));await settle(()=>!d.document.getElementById('metrics').hidden);deny=true;d.document.getElementById('exportJson').click();await settle(()=>d.document.getElementById('authMessage').textContent.includes('导出授权未通过'));assert.equal(d.captures.length,0);assert.equal(d.document.getElementById('metrics').hidden,true);assert.equal(d.w.localStorage.length,0);assert.equal(d.w.sessionStorage.length,0);assert.deepEqual(d.errors,[]);}finally{d.close();}
+});
+
+test('deployment QA records are labelled, excluded from participant totals and default exports, but can be reviewed explicitly by the owner',async()=>{
+ const f=cloudFixture(),person=crypto.randomUUID(),qa=crypto.randomUUID(),token='7'.repeat(64);await f.req('/start',{pid:person,entry_mode:'fixed',group:'A'},token);await f.req('/start',{pid:qa,entry_mode:'fixed',group:'B'},token);const record={...cloudRecord(qa,'B'),test_label:'cloud-deployment-verification-20261208'};await f.req('/save',{pid:qa,seq:1,record},token);
+ const d=browser('researcher',network(f),{cloud:true});try{d.document.getElementById('password').value='test';d.document.getElementById('loginForm').dispatchEvent(new d.w.Event('submit',{cancelable:true}));await settle(()=>!d.document.getElementById('metrics').hidden);assert.equal(d.document.querySelectorAll('#rows tr').length,1);assert.doesNotMatch(d.document.getElementById('rows').textContent,/部署验收/);assert.match(d.document.getElementById('metrics').textContent,/部署验收 · 不计入参与1/);d.document.getElementById('exportJson').click();await settle(()=>d.captures.length===1);const data=await new Promise(resolve=>{const reader=new d.w.FileReader();reader.onload=()=>resolve(JSON.parse(reader.result));reader.readAsText(d.captures[0]);});assert.deepEqual(data.records.map(r=>r.pid),[person]);const toggle=d.document.getElementById('includeQA');toggle.checked=true;toggle.dispatchEvent(new d.w.Event('change'));assert.equal(d.document.querySelectorAll('#rows tr').length,2);assert.match(d.document.getElementById('rows').textContent,/部署验收/);assert.deepEqual(d.errors,[]);}finally{d.close();}
 });

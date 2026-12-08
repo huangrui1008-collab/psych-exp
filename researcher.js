@@ -21,13 +21,14 @@ let operation = 0;
 const phases = ['前测','报告与 AI 对话','操纵检验','代理感','填充任务','报告心理所有权','学习获得感','脱机测试','自估正确率'];
 const groupLabel = g => g === 'A' ? 'A · 依赖型' : g === 'B' ? 'B · 增强型' : '未记录';
 const dateText = x => x && !Number.isNaN(Date.parse(x)) ? new Date(x).toLocaleString() : '未记录';
-const statusLabel = r => r.source==='alien'?((r.status==='finished_with_placeholders'?'流程走完（含占位）':r.status==='completed'?'已完成':r.status==='exited'?'已退出':'进行中')+' · '+(alienPhases[r.current_step]||r.current_step)+' · '+(r.data?.rounds?.length||0)+'/10轮'):(r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
+const statusLabel = r => r.source==='alien'?((isDeploymentCheck(r)?'部署验收 · ':'')+(r.status==='finished_with_placeholders'?'流程走完（含占位）':r.status==='completed'?'已完成':r.status==='exited'?'已退出':'进行中')+' · '+(alienPhases[r.current_step]||r.current_step)+' · '+(r.data?.rounds?.length||0)+'/10轮'):(r.data?.is_test?'本人试跑 · ':'')+(r.status==='completed' ? '已完成（服务端确认）' : r.status==='in_progress' ? '进行中 · '+(phases[r.current_step]||'阶段未知') : r.status==='legacy' ? '历史提交 · 过程状态未知' : '本地备份 · 云端收件未验证');
 function normalize(row, source) {
   if(source==='alien')return {...row,source,data:row.record||{},completed_at:row.finished_at};
   if (source==='current') return {...row, source, group_name:row.group_name, data:row.record||{}};
   return {source,status:source==='legacy'?'legacy':'local',pid:row.pid||'未记录',group_name:row.group_name||row.group,entry_mode:row.entry_mode||'',created_at:row.started_at||'',updated_at:row.timestamp||'',data:row};
 }
-function filtered() { return records.filter(r => (!$('groupFilter').value || r.group_name===$('groupFilter').value) && (!$('statusFilter').value || r.status===$('statusFilter').value) && (!$('sourceFilter').value || r.source===$('sourceFilter').value)); }
+const isDeploymentCheck=r=>r.source==='alien'&&String(r.data?.test_label||'').startsWith('cloud-deployment-verification-');
+function filtered() { return records.filter(r => (!isDeploymentCheck(r)||$('includeQA').checked)&& (!$('groupFilter').value || r.group_name===$('groupFilter').value) && (!$('statusFilter').value || r.status===$('statusFilter').value) && (!$('sourceFilter').value || r.source===$('sourceFilter').value)); }
 function render() {
   const rows = filtered(); $('rows').replaceChildren();
   if (!rows.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=6; td.textContent=loaded?'当前筛选没有记录':'尚未加载数据'; tr.appendChild(td); $('rows').appendChild(tr); }
@@ -49,12 +50,13 @@ function render() {
       ['本地导入 · B 组',records.filter(r=>r.group_name==='B').length],
       ['本地导入 · 未验证收件',records.length]
     ] : [
-      ['当前流程 · A 组',records.filter(r=>['current','alien'].includes(r.source)&&r.group_name==='A').length],
-      ['当前流程 · B 组',records.filter(r=>['current','alien'].includes(r.source)&&r.group_name==='B').length],
-      ['当前流程 · 已完成',records.filter(r=>r.status==='completed').length],
-      ['流程走完 · 含占位',records.filter(r=>r.status==='finished_with_placeholders').length],
-      ['已退出',records.filter(r=>r.status==='exited').length],
-      ['当前流程 · 进行中',records.filter(r=>r.status==='in_progress').length],
+      ['当前流程 · A 组',records.filter(r=>['current','alien'].includes(r.source)&&!isDeploymentCheck(r)&&r.group_name==='A').length],
+      ['当前流程 · B 组',records.filter(r=>['current','alien'].includes(r.source)&&!isDeploymentCheck(r)&&r.group_name==='B').length],
+      ['当前流程 · 已完成',records.filter(r=>!isDeploymentCheck(r)&&r.status==='completed').length],
+      ['流程走完 · 含占位',records.filter(r=>!isDeploymentCheck(r)&&r.status==='finished_with_placeholders').length],
+      ['已退出',records.filter(r=>!isDeploymentCheck(r)&&r.status==='exited').length],
+      ['当前流程 · 进行中',records.filter(r=>!isDeploymentCheck(r)&&r.status==='in_progress').length],
+      ['部署验收 · 不计入参与',records.filter(isDeploymentCheck).length],
       ['历史提交 · 状态信息有限',records.filter(r=>r.source==='legacy').length],
       ['本地导入 · 未验证收件',records.filter(r=>r.source==='local').length]];
     for (const [label,n] of metrics) {
@@ -155,7 +157,7 @@ $('logout').addEventListener('click',()=>{
   $('scope').textContent='已退出；当前浏览器中的数据视图已清空。';$('connection').textContent='未登录。';
   if(oldToken)jsonFetch(APP_CONFIG.SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:APP_CONFIG.SUPABASE_KEY,Authorization:'Bearer '+oldToken}}).catch(()=>{});
 });
-for(const id of ['groupFilter','statusFilter','sourceFilter'])$(id).addEventListener('change',render);
+for(const id of ['groupFilter','statusFilter','sourceFilter','includeQA'])$(id).addEventListener('change',render);
 function csvCell(value) {
   let s=value===null||value===undefined?'':typeof value==='object'?JSON.stringify(value):String(value);
   if (/^[\s]*[=+@-]/.test(s)) s="'"+s; // Prevent formula execution in spreadsheet apps.

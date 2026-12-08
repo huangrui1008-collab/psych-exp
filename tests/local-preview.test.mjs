@@ -34,3 +34,14 @@ test('local bridge preserves backend errors and never retries a provider-trigger
  server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  try{const r=await fetch(base+'/__preview/experiment-api/game/chat',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'});assert.equal(r.status,502);assert.match((await r.json()).error,/余额不足/);assert.equal(calls,1);}finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('enabled cloud bridge is restricted to data routes and forwards only the current participant or explicit owner credentials, never cookies',async()=>{
+ const calls=[];const server=await createPreviewServer({upstreamFetch:async(url,init)=>{calls.push({url,init});return new Response(JSON.stringify({saved:true}));}});server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const config=await (await fetch(base+'/config.js')).text();assert.match(config,/"ALIEN_DATA_API_BASE": "\/__preview\/alien-data"/);
+  const send=(path,origin=base)=>fetch(base+'/__preview/alien-data'+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Participant-Token':'own-credential',Cookie:'must-not-forward',Authorization:'Bearer must-not-forward-on-write'},body:'{}'});
+  assert.equal((await send('/save')).status,200);assert.equal(calls[0].init.headers['X-Participant-Token'],'own-credential');assert.equal(calls[0].init.headers.Cookie,undefined);assert.equal(calls[0].init.headers.Authorization,undefined);
+  assert.equal((await fetch(base+'/__preview/alien-data/research/records?source=alien',{headers:{Authorization:'Bearer owner-jwt',Cookie:'must-not-forward'}})).status,200);assert.equal(calls[1].init.headers.Authorization,'Bearer owner-jwt');assert.equal(calls[1].init.headers.Cookie,undefined);assert.match(calls[1].url,/\/alien-data\/research\/records\?source=alien$/);
+  assert.equal((await send('/save','https://other.example')).status,403);assert.equal((await send('/delete')).status,404);assert.equal(calls.length,2);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
