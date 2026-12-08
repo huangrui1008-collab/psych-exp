@@ -1,11 +1,13 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
 import {browser,acceptedConsent,settle} from './helpers.mjs';import {cloudFixture,cloudRecord} from './cloud-helpers.mjs';import {validateSnapshot} from '../supabase/functions/alien-data/handler.mjs';
-import {STUDY2_CONSENT} from '../supabase/functions/_shared/consent-material.mjs';
+import {STUDY2_CONSENT,STUDY2_CONSENT_MATERIALS} from '../supabase/functions/_shared/consent-material.mjs';
 const key=g=>'az-flow-v1-session-'+g,read=(b,g='A')=>JSON.parse(b.w.localStorage.getItem(key(g)));const click=(b,action)=>b.document.querySelector('[data-do="'+action+'"]').click();
 const compact=text=>text.replace(/\s+/g,'').replaceAll('：',':');
-test('consent material preserves the complete original PDF wording, approved conditions and source identity identically on frontend/backend',()=>{
+test('current consent omits only the requested purpose, renumbers six sections and retains v1 verbatim for existing agreements',()=>{
  const material=JSON.parse(vm.runInNewContext(fs.readFileSync(new URL('../consent-material.js',import.meta.url),'utf8')+';JSON.stringify(STUDY2_CONSENT);'));assert.deepEqual(material,STUDY2_CONSENT);
- const source=compact(fs.readFileSync(new URL('./fixtures/study2-consent-20261208.txt',import.meta.url),'utf8'));const display=compact([material.title,...material.header_lines,material.introduction,...material.sections.map(s=>s.heading+':'+s.text),material.online_statement,...material.signature_lines].join(''));assert.equal(display,source);assert.equal(material.sections.length,7);assert.match(material.sections[1].text,/10–25/);assert.match(material.sections[3].text,/小额现金报酬/);assert.match(material.sections[4].text,/保存5年|保存 5 年/);assert.equal(material.source_pdf_sha256,'e4e913d0b0c11d53bf14be108dba13cc9620d9d5f34c85f5d7fbcdba06e9dff6');
+ const catalog=JSON.parse(vm.runInNewContext(fs.readFileSync(new URL('../consent-material.js',import.meta.url),'utf8')+';JSON.stringify(STUDY2_CONSENT_MATERIALS);'));assert.deepEqual(catalog,STUDY2_CONSENT_MATERIALS);
+ const original=catalog['study2-consent-20261208-v1'];const source=compact(fs.readFileSync(new URL('./fixtures/study2-consent-20261208.txt',import.meta.url),'utf8'));const display=compact([original.title,...original.header_lines,original.introduction,...original.sections.map(s=>s.heading+':'+s.text),original.online_statement,...original.signature_lines].join(''));assert.equal(display,source);
+ assert.equal(material.sections.length,6);assert.deepEqual(material.sections.map(x=>x.text),original.sections.slice(1).map(x=>x.text));assert.deepEqual(material.sections.map(x=>x.heading),['1.参与程序','2.风险与不适','3.受益与报酬','4.隐私与保密','5.自愿参与和退出','6.同意声明']);assert.notEqual(material.text_sha256,original.text_sha256);assert.equal(material.source_pdf_sha256,original.source_pdf_sha256);
 });
 test('both groups see identical unselected consent, cannot skip it, and save a versioned explicit decision before the first questionnaire',()=>{
  let visible;

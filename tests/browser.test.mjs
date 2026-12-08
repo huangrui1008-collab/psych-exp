@@ -25,7 +25,7 @@ async function completeGame(b){
   for(const select of form.querySelectorAll('select'))select.selectedIndex=1;
   form.dispatchEvent(new b.w.Event('submit',{cancelable:true}));
  }
- for(let i=0;i<10&&game(b).stage!=='done';i++){if(b.document.getElementById('studyForm'))fillStudyForm(b);else press(b,'flow-next');}
+ for(let i=0;i<10&&game(b).stage!=='done';i++){if(b.document.getElementById('studyForm'))fillStudyForm(b);else {const f=b.document.getElementById('selfEstimateForm');f.querySelector('[value="6-8题"]').checked=true;f.dispatchEvent(new b.w.Event('submit',{bubbles:true,cancelable:true}));}}
  assert.equal(game(b).stage,'done');assert.equal(game(b).rounds.length,10);assert.equal(game(b).is_test,true);
  assert.match(b.document.getElementById('app').textContent,/本次流程核对结束/);
  assert.equal(b.document.querySelector('[data-do=reset]'),null);assert.deepEqual(b.errors,[]);

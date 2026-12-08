@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import fs from 'node:fs';
 import {JSDOM,VirtualConsole} from 'jsdom';
 import {createHandler} from '../supabase/functions/experiment-api/handler.mjs';
@@ -50,4 +51,4 @@ export function fetchHandler(handler){return (url,init={})=>handler(new Request(
 export function fillStudyForm(b){const form=b.document.getElementById('studyForm');if(!form)throw Error('Expected study questionnaire');for(const name of new Set([...form.querySelectorAll('input[type=radio]')].map(input=>input.name))){const input=form.querySelector('input[name="'+name+'"]');input.checked=true;input.dispatchEvent(new b.w.Event('change',{bubbles:true}));}form.dispatchEvent(new b.w.Event('submit',{bubbles:true,cancelable:true}));}
 export function enterGame(b){b.document.querySelector('[data-do=start]').click();b.document.querySelector('[data-do=consent-agree]').click();fillStudyForm(b);}
 
-export function acceptedConsent(){const text=fs.readFileSync(new URL('../consent-material.js',import.meta.url),'utf8');const cfg=JSON.parse(text.match(/Object\.freeze\(([\s\S]+)\);/)[1]);return {obtained:true,status:'agreed',decision:'agreed',material_version:cfg.version,text_sha256:cfg.text_sha256,source_pdf_sha256:cfg.source_pdf_sha256,viewed_at:'2026-12-08T00:00:00.000Z',accepted_at:'2026-12-08T00:01:00.000Z',after_legacy_activity:false};}
+export function acceptedConsent(){const text=fs.readFileSync(new URL('../consent-material.js',import.meta.url),'utf8');const cfg=JSON.parse(vm.runInNewContext(text+';JSON.stringify(STUDY2_CONSENT)'));return {obtained:true,status:'agreed',decision:'agreed',material_version:cfg.version,text_sha256:cfg.text_sha256,source_pdf_sha256:cfg.source_pdf_sha256,viewed_at:'2026-12-08T00:00:00.000Z',accepted_at:'2026-12-08T00:01:00.000Z',after_legacy_activity:false};}

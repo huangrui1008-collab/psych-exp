@@ -5,7 +5,7 @@ const labels=['知情同意','AI素养','喂养游戏','独立测试','自我评
 const key=g=>'az-flow-v1-session-'+g;
 const read=(b,g)=>JSON.parse(b.w.localStorage.getItem(key(g)));
 
-test('A and B traverse the original flow with finalized source scales and original graphics; remaining placeholders never become consent or scores; AI appears only in game',async()=>{
+test('A and B traverse the original flow with finalized source scales and original graphics; self-assessment is mandatory and AI appears only in game; AI appears only in game',async()=>{
  for(const group of ['A','B']){
   let calls=0;const b=browser('index',async(url,init)=>{calls++;if(String(url).endsWith('/game/access'))return new Response(JSON.stringify({token:'test-only',expires_in:7200}));return new Response(JSON.stringify({text:'测试模型回应',source:'real',...(group==='A'?{recipe:[2,4,3,1,2]}:{})}));},{url:'https://huangrui1008-collab.github.io/psych-exp/?group='+group});
   const visited=[];
@@ -26,9 +26,9 @@ test('A and B traverse the original flow with finalized source scales and origin
    for(let i=4;i<steps.length;i++){
     const state=read(b,group);visited.push(state.flow_current);assert.equal(state.flow_current,steps[i]);assert.equal(b.document.getElementById('chatInput'),null);
     const resumed=browser('index',async()=>{throw Error('no request expected')},{url:'https://huangrui1008-collab.github.io/psych-exp/?group='+group,local:Object.fromEntries(Object.entries(b.w.localStorage))});try{assert.equal(read(resumed,group).id,state.id);assert.equal(read(resumed,group).flow_current,steps[i]);assert.deepEqual(resumed.errors,[]);}finally{resumed.close();}
-    if(b.document.getElementById('studyForm'))fillStudyForm(b);else b.document.querySelector('[data-do=flow-next]').click();
+    if(b.document.getElementById('studyForm'))fillStudyForm(b);else {const f=b.document.getElementById('selfEstimateForm');f.querySelector('[value="6-8题"]').checked=true;f.dispatchEvent(new b.w.Event('submit',{bubbles:true,cancelable:true}));}
    }
-   assert.equal(calls,before);assert.deepEqual(visited,steps);const final=read(b,group);assert.equal(final.stage,'done');assert.equal(final.flow_status,'walkthrough_complete_with_placeholders');assert.equal(final.consent.obtained,true);assert.equal(Object.values(final.flow_steps).filter(x=>x.status==='placeholder_passed').length,1);
+   assert.equal(calls,before);assert.deepEqual(visited,steps);const final=read(b,group);assert.equal(final.stage,'done');assert.equal(final.flow_status,'completed');assert.equal(final.consent.obtained,true);assert.equal(Object.values(final.flow_steps).filter(x=>x.status==='placeholder_passed').length,0);
    for(const step of Object.values(final.flow_steps)){assert.ok(step.entered_at&&step.exited_at);if(step.placeholder){assert.equal(step.responses,null);assert.equal(step.score,null);}}
    assert.equal(final.flow_steps.feeding_game.status,'completed');assert.equal(final.flow_steps.independent_test.status,'completed');assert.ok(final.tests.score);assert.match(b.document.body.textContent,/流程已走完/);assert.deepEqual(b.errors,[]);
   }finally{b.close();}

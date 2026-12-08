@@ -1,4 +1,4 @@
-import {STUDY2_CONSENT} from '../_shared/consent-material.mjs';
+import {STUDY2_CONSENT,STUDY2_CONSENT_MATERIALS} from '../_shared/consent-material.mjs';
 import {STUDY2_SCALES} from '../_shared/alien-scales.mjs';
 import {recipeOutcome} from '../experiment-api/game-plans.mjs';
 const owner='huangrui1008@gmail.com';
@@ -9,6 +9,10 @@ const visibleStages=[...stages,'play','feedback','test','done','exited','final_r
 class DataError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new DataError(status,message);};
 const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),b=>b.toString(16).padStart(2,'0')).join('');
+const selfEstimateOptions=['0-2题','3-5题','6-8题','9-10题'];
+// jsonb does not preserve object-key order. Arrays remain ordered and values remain exact.
+const stableJSON=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+const sameJSON=(a,b)=>stableJSON(a)===stableJSON(b);
 const validRecipe=x=>Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=6);
 export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
@@ -30,24 +34,32 @@ export function validateSnapshot(record,row,receivedAt=new Date().toISOString())
    if(key==='responses'&&cfg.questions.some(q=>step[key][q.id]===undefined))fail(400,'已提交量表存在缺失作答');
   }
  }
+ const estimate=record.flow_steps?.self_assessment;
+ if(estimate?.source_version){
+  if(estimate.source_version!=='self-estimate-four-bands-v1')fail(400,'自我评估版本不匹配');
+  for(const key of ['draft','responses'])if(estimate[key]!=null&&(typeof estimate[key]!=='object'||Array.isArray(estimate[key])||Object.keys(estimate[key]).some(id=>id!=='q1')||!selfEstimateOptions.includes(estimate[key].q1)))fail(400,'自我评估选项无效');
+  if(record.self_estimate!=null&&(!selfEstimateOptions.includes(record.self_estimate)||estimate.responses?.q1!==record.self_estimate))fail(400,'自我评估关联不一致');
+  if(record.stage==='done'&&!estimate.responses)fail(400,'自我评估尚未完成');
+ }
  if(record.ownership_target){const t=record.ownership_target;if(t.kind!=='all_executed_recipes'||t.participant_id!==row.pid||t.mode!==record.mode||t.source!=='rounds.x'||JSON.stringify(t.round_ids)!==JSON.stringify(record.rounds.map(r=>r.id))||record.rounds.length!==10)fail(400,'心理所有权食谱关联不一致');}
  if(record.stage==='done'){
+  if(record.consent?.material_version===STUDY2_CONSENT.version&&(!estimate?.source_version||!estimate.responses||estimate.placeholder===true))fail(400,'自我评估尚未完成');
   const missing=[...Object.keys(STUDY2_SCALES.scales),'visual_difference'].filter(stage=>!record.flow_steps?.[stage]?.responses);
   const legacyPlaceholders=row.record_origin==='existing_browser'&&missing.every(stage=>record.flow_steps?.[stage]?.placeholder===true);
   if(record.rounds.length!==10||record.tests?.phase!=='complete'||stages.some(stage=>!record.flow_steps?.[stage])||missing.length&&!legacyPlaceholders)fail(400,'流程尚未完成，不能标记结束');
  }
- const consent=record.consent||{};let verifiedConsent={...consent,obtained:false};
+ const consent=record.consent||{},material=Object.hasOwn(STUDY2_CONSENT_MATERIALS,consent.material_version)?STUDY2_CONSENT_MATERIALS[consent.material_version]:null;let verifiedConsent={...consent,obtained:false};
  if(consent.obtained===true){
-  if(consent.decision!=='agreed'||consent.material_version!==STUDY2_CONSENT.version||consent.text_sha256!==STUDY2_CONSENT.text_sha256||consent.source_pdf_sha256!==STUDY2_CONSENT.source_pdf_sha256||typeof consent.accepted_at!=='string'||Number.isNaN(Date.parse(consent.accepted_at)))fail(400,'知情同意版本或明确同意记录无效');
+  if(consent.decision!=='agreed'||!material||consent.text_sha256!==material.text_sha256||consent.source_pdf_sha256!==material.source_pdf_sha256||typeof consent.accepted_at!=='string'||Number.isNaN(Date.parse(consent.accepted_at)))fail(400,'知情同意版本或明确同意记录无效');
   const previous=row.record?.consent;
   if(previous?.obtained===true&&(previous.accepted_at!==consent.accepted_at||previous.material_version!==consent.material_version||previous.text_sha256!==consent.text_sha256))fail(409,'已记录的知情同意不能改写');
   verifiedConsent={...consent,received_at:previous?.obtained===true&&previous.received_at?previous.received_at:receivedAt};
  }else{
   if(consent.obtained!=null&&consent.obtained!==false)fail(400,'知情同意选择无效');
   if(row.record?.consent?.obtained===true)fail(409,'已同意的原始记录不能抹去；退出通过退出状态记录');
-  if(consent.material_version===STUDY2_CONSENT.version&&record.stage!=='consent'&&!(record.stage==='exited'&&record.exit_info?.kind==='declined_consent'))fail(400,'尚未明确同意，不能继续采集问卷或游戏作答');
+  if(material&&record.stage!=='consent'&&!(record.stage==='exited'&&record.exit_info?.kind==='declined_consent'))fail(400,'尚未明确同意，不能继续采集问卷或游戏作答');
  }
- // Self-assessment is still a placeholder. A real consent decision is preserved, while legacy records never acquire invented consent.
+ // Preserve existing trial flags and historical placeholders; never invent consent or self-assessment answers.
  const retainedMetadata=Object.hasOwn(row.record||{},'consent_material_version')?{consent_material_version:row.record.consent_material_version}:{};
  return {...record,is_test:true,consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
 }
@@ -103,10 +115,10 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
     if(!acknowledged)fail(409,'保存确认发生并发冲突，请重试');
     return response({saved:true,pid:row.pid,client_seq:b.seq,status:row.status,updated_at:row.updated_at});
    }
-   if((row.record?.rounds?.length||0)>record.rounds.length||row.record?.rounds?.some((r,i)=>JSON.stringify(r)!==JSON.stringify(record.rounds[i])))fail(409,'原有投喂记录不能回退或改写');
-   for(const [stage,step]of Object.entries(row.record?.flow_steps||{}))if(step.responses&&JSON.stringify(step.responses)!==JSON.stringify(record.flow_steps?.[stage]?.responses))fail(409,'已提交作答不能改写');
+   if((row.record?.rounds?.length||0)>record.rounds.length||row.record?.rounds?.some((r,i)=>!sameJSON(r,record.rounds[i])))fail(409,'原有投喂记录不能回退或改写');
+   for(const [stage,step]of Object.entries(row.record?.flow_steps||{}))if(step.responses&&!sameJSON(step.responses,record.flow_steps?.[stage]?.responses))fail(409,'已提交作答不能改写');
    if(!await store.quota('alien-data-save:'+row.pid+':'+Math.floor(Date.now()/60000),180))fail(429,'保存请求过于频繁，请稍后重试');
-   const status=record.stage==='done'?'finished_with_placeholders':record.stage==='exited'?'exited':'in_progress';
+   const status=record.stage==='done'?(record.consent?.obtained===true&&Object.values(record.flow_steps||{}).every(x=>x.placeholder!==true)?'completed':'finished_with_placeholders'):record.stage==='exited'?'exited':'in_progress';
    const updated=await store.update(row,{record,client_seq:b.seq,snapshot_hash:digest,status,current_step:record.flow_current,updated_at:now(),...(record.stage==='done'?{finished_at:now()}:{} )});
    if(!updated)fail(409,'保存发生并发冲突，请重试');
    return response({saved:true,pid:row.pid,client_seq:b.seq,status,updated_at:updated.updated_at});

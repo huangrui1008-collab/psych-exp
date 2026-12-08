@@ -233,3 +233,10 @@ main{max-width:1000px;margin:30px auto 36px}
 .cloud-save-status{max-width:1024px;margin:12px auto 28px;padding:0 18px;color:#315b49;font-size:15px;line-height:1.6}.cloud-save-status[data-error="true"]{color:#9a2d25}
 
 .consent-card{max-width:920px;margin-left:auto;margin-right:auto}.consent-card h2{font-size:24px}.consent-meta p{font-size:15px;margin:5px 0}.consent-section{margin-top:24px}.consent-section h3{font-size:18px;line-height:1.7;margin-bottom:8px}.consent-section p,.consent-introduction,.consent-online{font-size:17px;line-height:1.9;color:#20302a}.consent-signatures{white-space:pre-wrap;font-size:14px;line-height:1.8;color:#526359}.consent-actions{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:26px}.consent-actions button{min-height:48px;min-width:130px;font-size:18px}.participant-session{max-width:1024px;margin:12px auto 0;padding:0 18px;color:#526359;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.participant-session:empty{display:none}
+
+/* Original four-band self-assessment: readable click targets on desktop and mobile. */
+.self-assessment{max-width:780px;margin:30px auto}.self-assessment h2{font-size:24px;line-height:1.6}
+.self-estimate-options{border:0;padding:0;margin:24px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.self-estimate-options label{display:flex;align-items:center;gap:12px;border:1px solid #b8cdbf;border-radius:10px;padding:18px;font-size:20px;min-height:66px;cursor:pointer}
+.self-estimate-options label:has(input:checked){background:#eaf3ed;border-color:#256b57}.self-estimate-options input{width:24px;height:24px;margin:0;accent-color:#256b57}
+@media(max-width:600px){.self-assessment{margin:20px auto}.self-assessment h2{font-size:22px}.self-estimate-options{gap:10px}.self-estimate-options label{padding:14px 10px;font-size:18px}}

@@ -25,7 +25,7 @@ supabase functions deploy alien-data --remote=moryybvgocdtevhmaqyd --no-verify-j
 - `/research/records`、`/research/schema` 每次核验 Supabase Auth 当前真实用户、确认邮箱 `huangrui1008@gmail.com` 和研究者 UUID 名单。其他邮箱即使有名单记录也拒绝；下载再次校验权限。数据库表对 public/anon/authenticated 无表或列读写授权，RLS开启，无浏览器直读策略。只有服务端 service_role 访问。
 - 工作台登录后每20秒刷新，显示服务器登记/保存时间、组别、阶段、退出及结束状态。分页读取全部记录；读取失败清空汇总，不能以部分人数冒充完整结果。导出尊重界面筛选，JSON保留全部记录，CSV展开各题原始回答并保留数组字段。
 - 旧本机记录从同一浏览器、同一入口重新打开后可补传，标记 `existing_browser` 并保留旧 createdAt；服务器 created_at 是真实补传登记时间。无法从研究者电脑凭空找回从未上传、只在他人设备上的数据。
-- 知情同意使用已确认的原文；只有显式同意且版本、正文哈希、原PDF哈希和时间字段有效时，服务端才保留 obtained=true，并添加首次 received_at。后续不得抹去或改写已同意的版本与时间；退出由退出状态记录。旧记录的 obtained=false 不回填。旧活动继续前需明确同意，同时保留 consent_history 与 after_legacy_activity 标记。自我评估仍为占位；走完仍标记 finished_with_placeholders，不据此当作完整正式施测。原量表不新增总分、反向计分或临时条目。
+- 知情同意使用已确认的原文；只有显式同意且版本、正文哈希、原PDF哈希和时间字段有效时，服务端才保留 obtained=true，并添加首次 received_at。后续不得抹去或改写已同意的版本与时间；退出由退出状态记录。旧记录的 obtained=false 不回填。旧活动继续前需明确同意，同时保留 consent_history 与 after_legacy_activity 标记。自我评估接入原网页四档单选，保存 self_estimate 及 flow_steps.self_assessment；完整无占位流程标记 completed，历史占位仍标记 finished_with_placeholders。原有 is_test 标记不在本次调整。原量表不新增总分、反向计分或临时条目。
 
 ## 验证与回退
 
@@ -40,3 +40,5 @@ supabase functions deploy alien-data --remote=moryybvgocdtevhmaqyd --no-verify-j
 ## 知情同意材料更新
 
 consent-material.js 与 supabase/functions/_shared/consent-material.mjs 必须同步部署且测试逐字匹配；源PDF SHA-256为 e4e913d0b0c11d53bf14be108dba13cc9620d9d5f34c85f5d7fbcdba06e9dff6。应先部署兼容旧记录的后台校验，再发布前端；不同意不会进入后续问卷或游戏。已完成旧记录不修改；进行中旧记录在原编号与组别下记录一次新的明确决定，之前的占位与已答内容保留。材料未加载时停止进入任务。页面参与编号仅用于定位恢复记录，不是研究者密码或保存凭据。
+
+后续v2修订仅删除研究目的并重排章节；v1同意原样保留、继续有效。先部署兼容两个版本的后台，再发布v2前端。PostgreSQL jsonb会重排对象键，历史投喂和作答保护采用语义JSON比较；实际值和数组顺序发生变化仍拒绝。
