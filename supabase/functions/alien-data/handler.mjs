@@ -15,6 +15,7 @@ const stableJSON=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!
 const sameJSON=(a,b)=>stableJSON(a)===stableJSON(b);
 const validRecipe=x=>Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=6);
 export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
+ if(record?.review_only===true||record?.test_label==='researcher-review')fail(400,'研究者审阅不能保存为被试数据');
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
  if(!visibleStages.includes(record.stage)||!stages.includes(record.flow_current)||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
  let count=20;

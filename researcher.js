@@ -135,14 +135,14 @@ async function loadCloud() {
     $('scope').textContent='云端读取成功 · '+new Date().toLocaleString()+'。统计为本次分页读取结果；招募期间状态可能继续变化，导出保留来源字段。';
     $('authMessage').textContent='研究者身份与授权已验证。';
     $('connection').textContent='已登录授权研究者。研究数据由服务端校验身份后提供。';
-    $('logout').hidden=false;render();
+    $('logout').hidden=false;reviewEnabled(true);render();
   } catch(e) {
     if(op!==operation)return;
-    clearView();$('scope').textContent='无法读取云端数据：'+e.message+'。当前没有可用的汇总结果。';throw e;
+    closeReview();reviewEnabled(false);clearView();$('scope').textContent='无法读取云端数据：'+e.message+'。当前没有可用的汇总结果。';throw e;
   } finally {if(op===operation)$('refresh').disabled=!accessToken;}
 }
 $('loginForm').addEventListener('submit',async e=>{
-  e.preventDefault();const loginOp=++operation;accessToken='';clearView();$('logout').hidden=true;$('refresh').disabled=true;$('loginBtn').disabled=true;$('authMessage').textContent='正在登录…';
+  e.preventDefault();const loginOp=++operation;accessToken='';closeReview();reviewEnabled(false);clearView();$('logout').hidden=true;$('refresh').disabled=true;$('loginBtn').disabled=true;$('authMessage').textContent='正在登录…';
   try {
     const data=await jsonFetch(APP_CONFIG.SUPABASE_URL+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value})});
     if(loginOp!==operation)return;
@@ -153,7 +153,7 @@ $('loginForm').addEventListener('submit',async e=>{
 });
 $('refresh').addEventListener('click',()=>loadCloud().catch(e=>{$('authMessage').textContent=e.message;}));
 $('logout').addEventListener('click',()=>{
-  const oldToken=accessToken; accessToken='';++operation;clearView();$('logout').hidden=true;$('refresh').disabled=true;
+  const oldToken=accessToken; accessToken='';++operation;closeReview();reviewEnabled(false);clearView();$('logout').hidden=true;$('refresh').disabled=true;
   $('scope').textContent='已退出；当前浏览器中的数据视图已清空。';$('connection').textContent='未登录。';
   if(oldToken)jsonFetch(APP_CONFIG.SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:APP_CONFIG.SUPABASE_KEY,Authorization:'Bearer '+oldToken}}).catch(()=>{});
 });
@@ -173,7 +173,7 @@ function flatten(value,prefix='',out={}) {
 function download(name,content,type) {
   const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function authorizeExport(){try{await research('schema');return true;}catch(e){clearView();$('authMessage').textContent='导出授权未通过：'+e.message;return false;}}
+async function authorizeExport(){try{await research('schema');return true;}catch(e){closeReview();reviewEnabled(false);clearView();$('authMessage').textContent='导出授权未通过：'+e.message;return false;}}
 $('exportJson').addEventListener('click',async()=>{if(alienCloudMode&&!await authorizeExport())return;download('study2-'+viewSource+'.json',JSON.stringify({exported_at:new Date().toISOString(),scope:viewSource,filters:{group:$('groupFilter').value,status:$('statusFilter').value,source:$('sourceFilter').value},records:filtered()},null,2),'application/json');});
 $('exportCsv').addEventListener('click',async()=>{
   if(alienCloudMode&&!await authorizeExport())return;
@@ -221,3 +221,22 @@ jsonFetch((alienCloudMode?APP_CONFIG.ALIEN_DATA_API_BASE:APP_CONFIG.RESEARCH_API
 // Refresh only the authorized game cloud view; imported backups remain in the selected view.
 let alienRefreshBusy=false;const alienRefreshTimer=alienCloudMode?setInterval(async()=>{if(!accessToken||viewSource!=='cloud'||document.visibilityState==='hidden'||alienRefreshBusy)return;alienRefreshBusy=true;try{await loadCloud();}catch(e){$('authMessage').textContent=e.message;}finally{alienRefreshBusy=false;}},20000):null;
 window.addEventListener('pagehide',()=>{if(alienRefreshTimer)clearInterval(alienRefreshTimer);});
+
+const reviewSteps=[['home','首页'],['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['feedback','投喂结果'],['test_prediction','独立测试：食谱预测'],['test_relevance','独立测试：植物判断'],['test_rule','独立测试：规律判断'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感'],['done','结束页']];
+for(const [id,label]of reviewSteps){const option=document.createElement('option');option.value=id;option.textContent=label;$('reviewStage').append(option);}
+function reviewEnabled(yes){$('reviewA').disabled=!yes;$('reviewB').disabled=!yes;}
+function closeReview(){const frame=$('reviewFrame');if(!frame)return;frame.hidden=true;frame.removeAttribute('src');$('reviewNavigation').hidden=true;$('reviewClose').hidden=true;$('reviewExamples').hidden=true;$('reviewMessage').textContent='审阅已关闭，审阅操作未保存为被试数据。';}
+async function openReview(group){try{await research('schema');if(!accessToken)return;const frame=$('reviewFrame');$('reviewMessage').textContent='正在打开'+group+'组实际页面…';$('reviewStage').value='home';$('reviewClose').hidden=false;frame.hidden=false;frame.src='./?group='+group+'&review=1';}catch(error){closeReview();reviewEnabled(false);$('reviewMessage').textContent='请登录已授权研究者账号后重试：'+error.message;}}
+$('reviewA').addEventListener('click',()=>openReview('A'));$('reviewB').addEventListener('click',()=>openReview('B'));$('reviewClose').addEventListener('click',closeReview);
+function reviewJump(stage){$('reviewFrame').contentWindow?.postMessage({type:'alien-review-jump',stage},location.origin);}
+$('reviewStage').addEventListener('change',()=>reviewJump($('reviewStage').value));
+for(const [button,delta]of [['reviewPrevious',-1],['reviewNext',1]])$(button).addEventListener('click',()=>{const i=reviewSteps.findIndex(x=>x[0]===$('reviewStage').value);reviewJump(reviewSteps[Math.max(0,Math.min(reviewSteps.length-1,i+delta))][0]);});
+window.addEventListener('message',async event=>{
+ const frame=$('reviewFrame');if(frame.hidden||event.source!==frame.contentWindow||event.origin!==location.origin)return;
+ if(event.data?.type==='alien-review-ready'){
+  if(!accessToken)return closeReview();
+  const child=event.source;try{await research('schema');if(!accessToken||frame.hidden||child!==frame.contentWindow)return;child.postMessage({type:'alien-review-token',nonce:event.data.nonce,token:accessToken},location.origin);}catch{closeReview();reviewEnabled(false);}
+ }else if(event.data?.type==='alien-review-state'){
+  $('reviewNavigation').hidden=false;$('reviewStage').value=event.data.stage==='play'?'feeding_game':event.data.stage;$('reviewExamples').hidden=!event.data.examples;$('reviewMessage').textContent='正在审阅被试实际页面。可直接跳过；审阅内容仅在当前窗口中保留。';
+ }else if(event.data?.type==='alien-review-denied'){closeReview();reviewEnabled(false);$('reviewMessage').textContent='研究者授权失效，请重新登录。';}
+});

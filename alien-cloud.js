@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
- if(!APP_CONFIG.ALIEN_DATA_API_BASE)return;
+ if(new URLSearchParams(location.search).get('review')==='1'||!APP_CONFIG.ALIEN_DATA_API_BASE)return;
  const endpoint=APP_CONFIG.ALIEN_DATA_API_BASE,states=new Map();let active=null;
  const credentialKey=id=>'az-cloud-v1-credential-'+id,pendingKey=id=>'az-cloud-v1-pending-'+id;
  const status=(id,text,error=false)=>{if(active!==id)return;const el=document.getElementById('cloudSaveStatus');if(el){el.textContent=text;el.dataset.error=String(error);}};

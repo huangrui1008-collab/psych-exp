@@ -29,10 +29,11 @@ export function fullRecord(){
 }
 export const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
 export async function settle(predicate){for(let i=0;i<80;i++){if(predicate())return;await tick();}throw new Error('Timed out waiting for expected UI state');}
-export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io/psych-exp/',session={},local={},mediaMatch=null,cloud=false}={}) {
+export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io/psych-exp/',session={},local={},mediaMatch=null,cloud=false,parentWindow=null}={}) {
   const errors=[];const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
   const html=fs.readFileSync(new URL('../'+name+'.html',import.meta.url),'utf8').replace(/<script[^>]+src=[^>]+><\/script>/g,'');
   const dom=new JSDOM(html,{url,runScripts:'dangerously',virtualConsole:vc});const w=dom.window;
+  if(parentWindow)Object.defineProperty(w,'parent',{value:parentWindow});
   w.fetch=fetcher;w.AbortSignal=AbortSignal;w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
   if(typeof mediaMatch==='boolean'){const media=new w.EventTarget();media.matches=mediaMatch;media.media='(max-width: 720px) and (hover: none) and (pointer: coarse)';w.matchMedia=query=>query==null||query===media.media?media:{matches:false};}
   if(mediaMatch&&typeof mediaMatch==='object'){

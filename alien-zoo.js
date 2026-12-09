@@ -1,17 +1,19 @@
 
 'use strict';
 const entryParams=new URLSearchParams(location.search), entryGroup=(entryParams.get('group')||'').toUpperCase(), validEntry=!entryParams.has('group')||['A','B'].includes(entryGroup);
-const isManaging=entryParams.get('manage')==='1';
+const reviewRequested=entryParams.get('review')==='1';
+let reviewAccess=null,reviewBootNonce=crypto.randomUUID(),reviewAuthorizationBusy=null,reviewEpoch=0;
+const isManaging=!reviewRequested&&entryParams.get('manage')==='1';
 const B_MIN_AI_ROUNDS=3;
 const VERSION='0.6.0', SESSION_KEY='az-flow-v1-session-'+(entryGroup||'random'), SETTINGS_KEY='az-preview-v06-settings', LIMIT=10, START=20, TARGET=55;
 const FLOW_VERSION='alien-zoo-flow-v1';
 const SELF_ESTIMATE_OPTIONS=['0-2题','3-5题','6-8题','9-10题'], SELF_ESTIMATE_VERSION='self-estimate-four-bands-v1';
 const FLOW_STEPS=[['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['independent_test','独立测试'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感']].map(([id,label])=>({id,label,placeholder:false}));
 function enterFlow(id){s.flow_current=id;s.stage=id==='feeding_game'?'play':id==='independent_test'?'test':id;const step=s.flow_steps[id];step.placeholder=FLOW_STEPS.find(x=>x.id===id).placeholder;step.entered_at=step.entered_at||new Date().toISOString();step.status=step.placeholder?'placeholder_in_progress':'in_progress';if(id==='feeding_game')s.roundStarted=Date.now();emit('flow_step_entered',{step:id});}
-function advanceFlow(){if(s.flow_current==='consent'&&!hasCurrentConsent())return;const id=s.flow_current,index=FLOW_STEPS.findIndex(x=>x.id===id),step=s.flow_steps[id];step.exited_at=new Date().toISOString();step.status=step.placeholder?'placeholder_passed':'completed';emit('flow_step_finished',{step:id,status:step.status});if(index===FLOW_STEPS.length-1){s.stage='done';const containsPlaceholders=Object.values(s.flow_steps).some(x=>x.placeholder);s.flow_status=containsPlaceholders?'walkthrough_complete_with_placeholders':'completed';s.flow_completed_at=step.exited_at;emit('flow_walkthrough_complete',{contains_placeholders:containsPlaceholders});}else enterFlow(FLOW_STEPS[index+1].id);render();}
+function advanceFlow(){if(s.flow_current==='consent'&&!hasCurrentConsent()&&!reviewAccess)return;const id=s.flow_current,index=FLOW_STEPS.findIndex(x=>x.id===id),step=s.flow_steps[id];step.exited_at=new Date().toISOString();step.status=step.placeholder?'placeholder_passed':'completed';emit('flow_step_finished',{step:id,status:step.status});if(index===FLOW_STEPS.length-1){s.stage='done';const containsPlaceholders=Object.values(s.flow_steps).some(x=>x.placeholder);s.flow_status=containsPlaceholders?'walkthrough_complete_with_placeholders':'completed';s.flow_completed_at=step.exited_at;emit('flow_walkthrough_complete',{contains_placeholders:containsPlaceholders});}else enterFlow(FLOW_STEPS[index+1].id);render();}
 function renderPlaceholder(){const def=FLOW_STEPS.find(x=>x.id===s.flow_current);app.innerHTML=`<section class="card flow-placeholder"><span class="section-kicker">实验流程</span><h2>${esc(def.label)}</h2><div class="notice"><b>内容待定 · 当前为占位页</b><p>${def.id==='consent'?'知情同意正文尚未配置。继续仅用于核对流程，不代表已经取得正式知情同意。':'本环节的题目、选项与计分方式尚未定稿，本页不添加临时条目。'}</p><p>本页只记录流程经过及时间，不记录作答，也不生成量表分数。</p></div><div class="buttons"><button data-do="flow-next">继续${def.id==='consent'?'（仅核对流程）':''}</button><button class="ghost" data-do="exit">退出流程</button></div></section>`;}
 function hasCurrentConsent(){const c=s?.consent,m=typeof STUDY2_CONSENT_MATERIALS==='undefined'?null:(Object.hasOwn(STUDY2_CONSENT_MATERIALS,c?.material_version)?STUDY2_CONSENT_MATERIALS[c.material_version]:null);return !!m&&c.obtained===true&&c.decision==='agreed'&&c.text_sha256===m.text_sha256&&c.source_pdf_sha256===m.source_pdf_sha256&&typeof c.accepted_at==='string'&&!Number.isNaN(Date.parse(c.accepted_at));}
-function consentResumeRequired(){return s?.flow_version===FLOW_VERSION&&!hasCurrentConsent()&&!['consent','done','exited'].includes(s.stage);}
+function consentResumeRequired(){if(reviewAccess)return false;return s?.flow_version===FLOW_VERSION&&!hasCurrentConsent()&&!['consent','done','exited'].includes(s.stage);}
 function renderConsent(){
  if(typeof STUDY2_CONSENT==='undefined'){app.innerHTML='<section class="card"><h2>知情同意材料暂未加载</h2><p role="alert">请刷新页面重试；材料加载前不能继续实验。已保存记录会保留。</p></section>';return;}
  const m=STUDY2_CONSENT,resume=s.stage!=='consent';
@@ -32,7 +34,7 @@ function decideConsent(agreed){
  emit('consent_agreed',{material_version:m.version,text_sha256:m.text_sha256,after_legacy_activity:resume});
  if(resume)render();else advanceFlow();window.scrollTo({top:0,left:0,behavior:'auto'});
 }
-function showParticipantSession(){const el=document.getElementById('participantSession');if(el)el.textContent=s?.id?'本次参与编号：'+s.id:'';}
+function showParticipantSession(){const el=document.getElementById('participantSession');if(el)el.textContent=!reviewRequested&&s?.id?'本次参与编号：'+s.id:'';}
 const foods=[{name:'雾绒草',icon:'🌿'},{name:'蓝铃叶',icon:'🪻'},{name:'星冠蕨',icon:'🌱'},{name:'珊瑚枝',icon:'🪸'},{name:'月芽藤',icon:'🍃'}];
 const questions=[{id:'amount',text:'多喂一点，会更好吗？'},{id:'mix',text:'换一种搭配，可能怎样？'},{id:'repeat',text:'这份食谱以前试过吗？'},{id:'unsure',text:'帮我看看现有线索'}];
 const testRecipes=[[2,2,3,2,2],[2,5,3,4,2],[2,6,3,1,2],[0,4,6,1,0]];
@@ -47,16 +49,16 @@ let assignedMode=resolveAssignment();
 let cloudStarting=false;
 document.getElementById('gameConnection').hidden=!isManaging;
 function resolveAssignment(){
- if(!validEntry)return null;
+ if(!validEntry)return null;if(reviewRequested)return entryGroup==='B'?'augmentation':'delegation';
  if(entryGroup)return entryGroup==='A'?'delegation':'augmentation';
  const key='az-v06-assigned-mode',saved=s?.mode||localStorage.getItem(key);
  const mode=['delegation','augmentation'].includes(saved)?saved:(crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'delegation':'augmentation');
  localStorage.setItem(key,mode);return mode;
 }
-function loadSettings(){try{return {...defaults,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}'),apiBase:defaults.apiBase,aiMode:'real'}}catch{return {...defaults}}}
-function loadSession(){try{const v=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');if(v?.version!==VERSION)return null;v.chatHistory=v.chatHistory||[];for(const message of v.chatHistory)if(message.status==='pending')message.status='failed';
+function loadSettings(){if(reviewRequested)return {...defaults};try{return {...defaults,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}'),apiBase:defaults.apiBase,aiMode:'real'}}catch{return {...defaults}}}
+function loadSession(){if(reviewRequested)return null;try{const v=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');if(v?.version!==VERSION)return null;v.chatHistory=v.chatHistory||[];for(const message of v.chatHistory)if(message.status==='pending')message.status='failed';
  return v}catch{return null}}
-function persist(){localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));if(s){localStorage.setItem(SESSION_KEY,JSON.stringify(s));window.AlienCloud?.queue(s);}else localStorage.removeItem(SESSION_KEY)}
+function persist(){if(reviewRequested)return;localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));if(s){localStorage.setItem(SESSION_KEY,JSON.stringify(s));window.AlienCloud?.queue(s);}else localStorage.removeItem(SESSION_KEY)}
 function esc(t){return String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]))}
 function showToast(t){const e=document.getElementById('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',3000)}
 function emit(type,data={}){if(!s)return;s.events.push({type,time:new Date().toISOString(),stage:s.stage,round:s.rounds.length+1,...data});persist()}
@@ -81,10 +83,10 @@ function exitOrigin(){if(s?.stage!=='exited')return null;const from=s.exit_info?
 function locked(reason){if(s?.consent?.decision==='declined'){app.innerHTML='<section class="card lock"><h2>您未同意参与</h2><p>本次任务已停止，您可以关闭页面。</p><button type="button" class="ghost" data-do="recover-exit">返回知情同意</button></section>';return;}const recoverable=!!exitOrigin();app.innerHTML=`<section class="card lock"><h2>本次任务已结束</h2><p>${esc(reason)}</p>${recoverable?'<p>如果是误操作，可继续原任务，已保存的内容会保留。如果决定退出，直接关闭页面即可。</p><button data-do="recover-exit">误退出，继续原任务</button>':''}${isManaging?'<a href="researcher.html">返回研究者工作台</a><button class="secondary" data-do="reset">重置本机记录</button>':''}</section>`;}
 function recoverExit(){const from=exitOrigin();if(!from)return;if(pending){showToast('上一条AI请求正在结束，请稍后再继续。');return}const exitEvent=[...(s.events||[])].reverse().find(e=>e.type==='session_exited');const resumedAt=new Date().toISOString();s.interruptions=s.interruptions||[];s.interruptions.push({from,exited_at:s.exit_info?.at||exitEvent?.time||null,resumed_at:resumedAt,kind:'participant_resumed_after_exit'});s.stage=from;s.flow_status=from==='done'?'walkthrough_complete_with_placeholders':'in_progress';if(s.flow_steps?.[s.flow_current]&&from!=='done'){s.flow_steps[s.flow_current].status=s.flow_steps[s.flow_current].placeholder?'placeholder_in_progress':'in_progress';s.flow_steps[s.flow_current].exited_at=null;}for(const m of s.chatHistory||[])if(m.status==='pending')m.status='failed';emit('session_resumed_after_exit',{restored_stage:from,exited_at:s.exit_info?.at||exitEvent?.time||null});s.exit_info=null;render();}
 function makeSession(mode){return {version:VERSION,kind:'alien-zoo',is_test:true,entry_mode:entryGroup?'fixed':'random',id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),mode,createdAt:new Date().toISOString(),stage:'play',difficulty:settings.difficulty,aiMode:settings.aiMode,apiBase:settings.apiBase,timed:settings.timed,pack:START,lastDelta:null,rounds:[],history:[],events:[],draft:[0,0,0,0,0],...(mode==='augmentation'?{recipeSelection:{version:'b-selection-context-v1',selected:[false,false,false,false,false]}}:{}),goal:null,ai:null,aiSeen:false,aiAcknowledged:false,chatHistory:[],chatDraft:'',chatError:'',adoptedMessageId:null,roundStarted:Date.now(),tests:null}}
-async function start(){if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem('az-v06-assigned-mode',assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
+async function start(){if(reviewRequested&&!reviewAccess)return;if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem('az-v06-assigned-mode',assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;if(reviewAccess){s.entry_mode='review';s.review_only=true;s.test_label='researcher-review';}s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
 function startRound(){s.draft=[0,0,0,0,0];if(s.mode==='augmentation')s.recipeSelection={version:'b-selection-context-v1',selected:[false,false,false,false,false]};s.goal=null;s.ai=null;s.aiSeen=false;s.aiAcknowledged=false;s.roundStarted=Date.now();s.stage='play';s.chatError='';s.adoptedMessageId=null;s.selfDecideRound=null;emit('round_open');render()}
 function rowPopulationChange(row){return row&&Number.isFinite(row.before)&&Number.isFinite(row.after)?row.after-row.before:row?.delta??null;}
-function populationChange(){return s?.rounds?.length?rowPopulationChange(s.rounds.at(-1)):s?.lastDelta??null;}
+function populationChange(){if(reviewAccess&&s?.stage==='feedback'&&!s.rounds.length)return 0;return s?.rounds?.length?rowPopulationChange(s.rounds.at(-1)):s?.lastDelta??null;}
 function clearAnimalRuntime(){animalObserver?.disconnect();animalObserver=null;if(animalTimer!==null)clearTimeout(animalTimer);animalTimer=null;if(animalFrame!==null)window.cancelAnimationFrame?.(animalFrame);animalFrame=null;}
 function prepareAnimalMotion(row){
  clearAnimalRuntime();animalMotion=null;
@@ -222,11 +224,11 @@ function updateClock(){if(ticker)clearInterval(ticker);if(!s?.timed||s.stage!=='
 function renderFeedback(){const change=populationChange();app.innerHTML=`${goalBar()}${historyPanel()}<section class="card"><h2>本轮结果</h2><p class="delta ${change>=0?'up':'down'}">${change===0?'本轮数量不变':`小动物${change>0?'增加':'减少'} ${Math.abs(change)} 只`}，目前共 ${s.pack} 只。</p><p>请对照食谱与结果，再决定下一轮的选择。</p><div class="buttons"><button data-do="next">${s.rounds.length>=LIMIT?'进入独立测试':'继续投喂'}</button>${isManaging?'<button class="secondary" data-do="export">导出记录</button>':''}</div></section>${animalPanel(true)}`;observeAnimalMotion();}
 // Ownership refers to the participant's full executed recipe set after independent testing.
 function executedRecipesValid(){return Array.isArray(s.rounds)&&s.rounds.length===LIMIT&&s.rounds.every((row,i)=>row&&row.id===`R${i+1}`&&Array.isArray(row.x)&&row.x.length===foods.length&&row.x.every(n=>Number.isInteger(n)&&n>=0&&n<=6));}
-function postTestComplete(){return s.tests?.phase==='complete'&&!!s.tests.score&&s.flow_steps?.independent_test?.status==='completed';}
-function ownershipTargetValid(){const target=s.ownership_target;return postTestComplete()&&executedRecipesValid()&&(!target||(target.kind==='all_executed_recipes'&&target.participant_id===s.id&&target.mode===s.mode&&target.source==='rounds.x'&&Array.isArray(target.round_ids)&&target.round_ids.length===LIMIT&&target.round_ids.every((id,i)=>id===s.rounds[i].id)));}
-function prepareOwnershipReview(){if(!ownershipTargetValid())return false;if(!s.ownership_target){s.ownership_target={version:'all-executed-recipes-v1',kind:'all_executed_recipes',participant_id:s.id,mode:s.mode,source:'rounds.x',round_ids:s.rounds.map(row=>row.id)};emit('ownership_target_set',{kind:'all_executed_recipes',source:'rounds.x',round_ids:[...s.ownership_target.round_ids]});}return true;}
+function postTestComplete(){if(reviewAccess)return true;return s.tests?.phase==='complete'&&!!s.tests.score&&s.flow_steps?.independent_test?.status==='completed';}
+function ownershipTargetValid(){if(reviewAccess)return true;const target=s.ownership_target;return postTestComplete()&&executedRecipesValid()&&(!target||(target.kind==='all_executed_recipes'&&target.participant_id===s.id&&target.mode===s.mode&&target.source==='rounds.x'&&Array.isArray(target.round_ids)&&target.round_ids.length===LIMIT&&target.round_ids.every((id,i)=>id===s.rounds[i].id)));}
+function prepareOwnershipReview(){if(reviewAccess)return true;if(!ownershipTargetValid())return false;if(!s.ownership_target){s.ownership_target={version:'all-executed-recipes-v1',kind:'all_executed_recipes',participant_id:s.id,mode:s.mode,source:'rounds.x',round_ids:s.rounds.map(row=>row.id)};emit('ownership_target_set',{kind:'all_executed_recipes',source:'rounds.x',round_ids:[...s.ownership_target.round_ids]});}return true;}
 function renderRecipeError(){app.innerHTML=`<section class="card"><h2>食谱记录暂时无法核对</h2><p role="alert">十轮投喂记录、独立测试状态或食谱关联信息缺失或不一致，暂不能继续。请联系研究者核对；已保存的原始记录会保留。</p><div class="buttons"><button class="secondary" data-do="recipe-recheck">重新核对</button><button class="secondary" data-do="export">导出本次记录</button><button class="ghost" data-do="exit">退出流程</button></div></section>`;}
-function ownershipReview(){return `<section class="card ownership-review" id="ownershipRecipePanel" role="region" aria-labelledby="ownershipReviewHeading"><div class="ownership-panel-heading"><h2 id="ownershipReviewHeading">10轮食谱</h2><button class="ghost ownership-close" type="button" data-ownership="close">返回作答</button></div><div class="ownership-recipe-list" role="region" aria-label="全部10轮食谱记录" tabindex="0"><div class="ownership-recipe-grid">${s.rounds.map((row,i)=>`<article class="ownership-recipe-card" data-round="${esc(row.id)}"><h3>第${i+1}轮</h3>${foodCards(row.x,false)}</article>`).join('')}</div></div></section>`;}
+function ownershipReview(){return `<section class="card ownership-review" id="ownershipRecipePanel" role="region" aria-labelledby="ownershipReviewHeading"><div class="ownership-panel-heading"><h2 id="ownershipReviewHeading">10轮食谱</h2><button class="ghost ownership-close" type="button" data-ownership="close">返回作答</button></div><div class="ownership-recipe-list" role="region" aria-label="全部10轮食谱记录" tabindex="0"><div class="ownership-recipe-grid">${(reviewAccess?.exampleRounds||s.rounds).map((row,i)=>`<article class="ownership-recipe-card" data-round="${esc(row.id)}"><h3>第${i+1}轮</h3>${foodCards(row.x,false)}</article>`).join('')}</div></div></section>`;}
 function resumeLegacyRecipeStage(){if(!ownershipTargetValid()||!s.flow_steps?.psychological_ownership)return renderRecipeError();const from=s.stage;s.flow_current='psychological_ownership';s.stage='psychological_ownership';s.flow_steps.psychological_ownership.placeholder=false;emit('ownership_review_replaced_selection',{from,kind:'all_executed_recipes'});return renderQuestionnaire();}
 function studyConfig(){return s.stage==='visual_difference'?STUDY2_SCALES.graphics:STUDY2_SCALES.scales[s.stage];}
 function scaleLabel(label){return esc(label).replace(/^(非常|有点|强烈|完全)(不同意|同意)$/,'$1<wbr>$2');}
@@ -247,7 +249,7 @@ function renderQuestionnaire(){
 }
 function renderSelfAssessment(){
  const step=s.flow_steps.self_assessment;
- if(s.tests?.phase!=='complete'){app.innerHTML='<section class="card"><h2>自我评估暂时无法加载</h2><p role="alert">独立测试完成状态需要核对，请联系研究者。已有作答会保留。</p></section>';return;}
+ if(!reviewAccess&&s.tests?.phase!=='complete'){app.innerHTML='<section class="card"><h2>自我评估暂时无法加载</h2><p role="alert">独立测试完成状态需要核对，请联系研究者。已有作答会保留。</p></section>';return;}
  if(step.source_version&&step.source_version!==SELF_ESTIMATE_VERSION){app.innerHTML='<section class="card"><h2>自我评估版本需要核对</h2><p role="alert">原有作答会保留，请联系研究者。</p></section>';return;}
  step.placeholder=false;step.source_version=SELF_ESTIMATE_VERSION;step.status='in_progress';step.item_ids=['q1'];step.score=null;step.response_format={type:'single_choice',values:[...SELF_ESTIMATE_OPTIONS]};
  const answer=step.draft?.q1||step.responses?.q1||s.self_estimate||'';
@@ -266,10 +268,11 @@ function renderTest(){const t=s.tests;const step=t.phase;let form='';if(step==='
 function scoreTest(){const a=s.tests.answers;const key=testRecipes.map(x=>outcome(x,s.difficulty));const pred=key.map((v,i)=>a['q'+i]===(v>0?'增加':v<0?'减少':'不变'));const relev=foods.map((_,i)=>a['r'+i]===(relevantKey().includes(i)?'有影响':'没有影响'));return {prediction:pred.filter(Boolean).length,relevance:relev.filter(Boolean).length,rule:Number(a.rule===(s.difficulty==='advanced'?'three':'condition')),predictionKey:key}}
 function results(){const t=s.tests||{},c=t.score||scoreTest();app.innerHTML=`<section class="card"><span class="section-kicker">流程已走完</span><h2>本次任务已完成</h2><p class="notice">本次流程已结束。${hasCurrentConsent()?'已记录您的知情同意。':'本记录来自知情同意尚未配置的旧版本，不能视为已取得知情同意。'}${s.flow_steps?.self_assessment?.responses?'自我评估已记录。':'本记录未包含自我评估作答。'}各环节完成情况与作答已分别记录。</p><p>完成${s.rounds.length}次投喂，星绒兽最终 <b>${s.pack}只</b>，${s.pack>=TARGET?'达到':'未达到'}55只目标。</p><div class="row"><span class="pill">食谱判断 ${c.prediction}/4</span><span class="pill">植物判断 ${c.relevance}/5</span><span class="pill">规律判断 ${c.rule}/1</span></div><p class="muted">本次参与记录已保留，请确认下方显示数据已保存到云端后关闭页面。</p>${isManaging?'<div class="buttons"><button data-do="export">导出本次记录</button></div>':''}${isManaging?`<details><summary>研究者核对：规则与测试答案</summary><p>难度：${s.difficulty}。正确的食谱变化：${c.predictionKey.map(n=>n>0?'增加':n<0?'减少':'不变').join('、')}。</p></details>`:''}</section>`}
 
-function render(){showParticipantSession();if(animalMotion?.status==='running')finishAnimalMotion();clearAnimalRuntime();if(s?.stage!=='feedback')animalMotion=null;if(chatSheet.open&&(!s||s.stage!=='play'||!['delegation','augmentation'].includes(s.mode)))closeChatSheet(false);if(ticker&&s?.stage!=='play'){clearInterval(ticker);ticker=null;}if(!s)return home();if(s.stage==='consent'||consentResumeRequired())return renderConsent();if(['final_recipe_selection','final_recipe_display'].includes(s.stage))return resumeLegacyRecipeStage();if(STUDY2_SCALES.scales[s.stage]||s.stage==='visual_difference')return renderQuestionnaire();if(FLOW_STEPS.some(x=>x.placeholder&&x.id===s.stage))return renderPlaceholder();if(s.stage==='self_assessment')return renderSelfAssessment();if(s.stage==='play')return renderPlay();if(s.stage==='feedback')return renderFeedback();if(s.stage==='test')return renderTest();if(s.stage==='done')return results();if(s.stage==='exited')return locked('你已退出本次任务。');home()}
+function renderParticipant(){showParticipantSession();if(animalMotion?.status==='running')finishAnimalMotion();clearAnimalRuntime();if(s?.stage!=='feedback')animalMotion=null;if(chatSheet.open&&(!s||s.stage!=='play'||!['delegation','augmentation'].includes(s.mode)))closeChatSheet(false);if(ticker&&s?.stage!=='play'){clearInterval(ticker);ticker=null;}if(!s)return home();if(s.stage==='consent'||consentResumeRequired())return renderConsent();if(['final_recipe_selection','final_recipe_display'].includes(s.stage))return resumeLegacyRecipeStage();if(STUDY2_SCALES.scales[s.stage]||s.stage==='visual_difference')return renderQuestionnaire();if(FLOW_STEPS.some(x=>x.placeholder&&x.id===s.stage))return renderPlaceholder();if(s.stage==='self_assessment')return renderSelfAssessment();if(s.stage==='play')return renderPlay();if(s.stage==='feedback')return renderFeedback();if(s.stage==='test')return renderTest();if(s.stage==='done')return results();if(s.stage==='exited')return locked('你已退出本次任务。');home()}
 function bRecipeSelection(session=s){const selected=session.recipeSelection?.version==='b-selection-context-v1'&&Array.isArray(session.recipeSelection.selected)&&session.recipeSelection.selected.length===5?session.recipeSelection.selected:null;return selected?{version:'b-selection-context-v1',selected:selected.map((yes,i)=>yes===true&&Number.isInteger(session.draft[i])&&session.draft[i]>=0&&session.draft[i]<=6)}:null;}
 function valid(){return s.draft.length===5&&s.draft.every(x=>Number.isInteger(x)&&x>=0&&x<=6)}
 async function accessForGame(session){
+ if(reviewRequested)await authorizeReview();
  if(gameAccess&&gameAccess.sid===session.id&&gameAccess.mode===session.mode&&gameAccess.expires>Date.now()+10000)return gameAccess.token;
  const r=await fetch(APP_CONFIG.API_BASE+'/game/access',{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY},body:JSON.stringify({session_id:session.id,mode:session.mode}),signal:AbortSignal.timeout(15000)});
  const body=await r.json();if(!r.ok)throw Error(body.error||'AI连接尚未准备好，请重试。');if(typeof body.token!=='string')throw Error('AI连接未成功，请重试。');
@@ -333,7 +336,41 @@ app.addEventListener('click',async e=>{const b=e.target.closest('[data-do]');if(
  if(action==='feed')return feed();if(action==='next')return next();if(action==='export')return downloadData()});
 app.addEventListener('load',animalImageEvent,true);
 app.addEventListener('error',animalImageEvent,true);
-if(validEntry){render();if(s)window.AlienCloud?.queue(s);}else app.innerHTML='<section class="card"><h2>分组链接无效</h2><p>请使用根链接、?group=A 或 ?group=B。</p></section>';
+if(reviewRequested){reviewLocked('请从登录后的研究者工作台打开审阅。');if(window.parent!==window)window.parent.postMessage({type:'alien-review-ready',nonce:reviewBootNonce},location.origin);}else if(validEntry){render();if(s)window.AlienCloud?.queue(s);}else app.innerHTML='<section class="card"><h2>分组链接无效</h2><p>请使用根链接、?group=A 或 ?group=B。</p></section>';
 
 app.addEventListener('submit',e=>{if(e.target.id!=='chatForm')return;e.preventDefault();sendChat()});
 app.addEventListener('keydown',e=>{if(e.target.id==='chatInput'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();sendChat()}});
+
+// Researcher-only navigation reuses every participant renderer. No participant state is read or saved.
+function render(){if(reviewRequested&&!reviewAccess)return reviewLocked('研究者审阅需要有效授权。');const result=renderParticipant();notifyReview();return result;}
+function reviewLocked(message){if(!reviewRequested)return;reviewEpoch++;reviewAccess=null;s=null;pending=false;gameAccess=null;clearAnimalRuntime();if(ticker)clearInterval(ticker);if(chatSheet.open)closeChatSheet(false);app.innerHTML='<section class="card"><h2>研究者流程审阅</h2><p role="alert">'+esc(message)+'</p></section>';}
+async function authorizeReview(token=reviewAccess?.token){
+ if(!reviewRequested||window.parent===window||!token)throw Error('请先在研究者工作台登录。');
+ const response=await fetch((APP_CONFIG.ALIEN_DATA_API_BASE||APP_CONFIG.RESEARCH_API_BASE)+'/research/schema',{headers:{apikey:APP_CONFIG.SUPABASE_KEY,Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
+ if(!response.ok){reviewLocked('研究者授权失效，请返回工作台重新登录。');window.parent.postMessage({type:'alien-review-denied'},location.origin);throw Error('研究者授权未通过');}
+ return token;
+}
+function notifyReview(){if(!reviewAccess)return;window.parent.postMessage({type:'alien-review-state',stage:s?.stage==='test'?'test_'+s.tests.phase:s?.stage||'home',examples:!!reviewAccess.exampleRounds||['feedback','done'].includes(s?.stage)&&!s?.rounds.length},location.origin);}
+async function jumpReview(target){
+ if(!reviewAccess||pending)throw Error(pending?'请等本条AI回复结束后切换环节。':'审阅尚未授权。');
+ const allowed=['home','feedback','done','test_prediction','test_relevance','test_rule',...FLOW_STEPS.map(x=>x.id)];if(!allowed.includes(target))return;
+ const active=reviewAccess;await authorizeReview();if(reviewAccess!==active)return;reviewAccess.exampleRounds=null;
+ if(chatSheet.open)closeChatSheet(false);
+ if(target==='home'){s=null;gameAccess=null;render();return;}
+ if(!s)await start();
+ if(target==='done'){s.tests=s.tests||{phase:'prediction',answers:{},score:null};s.stage='done';s.flow_current='learning_gain';}
+ else if(target==='feedback'){s.stage='feedback';s.flow_current='feeding_game';}
+ else if(target.startsWith('test_')||target==='independent_test'){s.tests=s.tests||{phase:'prediction',answers:{},score:null};s.tests.phase=target==='independent_test'?'prediction':target.slice(5);s.stage='test';s.flow_current='independent_test';}
+ else {enterFlow(target);if(target==='psychological_ownership'&&s.rounds.length!==10)reviewAccess.exampleRounds=Array.from({length:10},(_,i)=>({id:'R'+(i+1),x:[...testRecipes[i%testRecipes.length]]}));}
+ render();window.scrollTo({top:0,left:0,behavior:'auto'});
+}
+window.addEventListener('message',async event=>{
+ if(!reviewRequested||window.parent===window||event.source!==window.parent||event.origin!==location.origin)return;
+ try{
+  if(event.data?.type==='alien-review-token'&&event.data.nonce===reviewBootNonce&&!reviewAccess){
+   if(reviewAuthorizationBusy)return;const epoch=reviewEpoch;reviewAuthorizationBusy=authorizeReview(event.data.token);await reviewAuthorizationBusy;if(epoch!==reviewEpoch)return;reviewAccess={token:event.data.token,exampleRounds:null};render();
+  }else if(event.data?.type==='alien-review-jump')await jumpReview(event.data.stage);
+  else if(event.data?.type==='alien-review-close')reviewLocked('审阅已关闭。');
+ }catch(error){if(reviewAccess)showToast(error.message);else reviewLocked(error.message);}finally{reviewAuthorizationBusy=null;}
+});
+if(reviewRequested)setInterval(()=>{if(reviewAccess)authorizeReview().catch(()=>reviewLocked('授权连接失效，请返回研究者工作台重试。'));},30000);
