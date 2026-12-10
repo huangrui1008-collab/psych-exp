@@ -53,7 +53,7 @@ test('free-text chat sends context, adopts recipes, keeps tokens out of exports 
   const chats=calls.filter(([u])=>u.endsWith('/game/chat'));assert.equal(chats.length,2);
   const second=JSON.parse(chats[1][1].body);assert.equal(second.messages.length,3);assert.match(second.messages[1].content,/\[2,4,3,1,2\]/);assert.equal(second.messages.at(-1).content,'为什么选择蓝铃叶4份？');assert.equal(chats[1][1].headers['X-Game-Token'],'test-game-token');
   assert.ok(chats[1][0].startsWith('https://moryybvgocdtevhmaqyd.supabase.co/'));assert.ok(!JSON.stringify(Object.fromEntries(Object.entries(b.w.localStorage))).includes('test-game-token'));
-  press(b,'adopt');assert.deepEqual([...b.document.querySelectorAll('.plant input')].map(x=>Number(x.value)),[2,4,3,1,2]);
+  press(b,'adopt');assert.deepEqual([...b.document.querySelectorAll('.plant select')].map(x=>Number(x.value)),[2,4,3,1,2]);
   const ack=b.document.getElementById('aiAck');ack.checked=true;ack.dispatchEvent(new b.w.Event('change',{bubbles:true}));press(b,'feed');press(b,'next');
   fail=true;typeChat(b,'再推荐一份');b.document.getElementById('chatForm').dispatchEvent(new b.w.Event('submit',{bubbles:true,cancelable:true}));await settle(()=>game(b).chatError);
   assert.match(b.document.querySelector('.chat-error').textContent,/测试服务暂不可用/);assert.equal(b.document.querySelector('[data-do=feed]').disabled,true);assert.doesNotMatch(b.document.getElementById('app').textContent,/模拟回复|切换模拟/);assert.equal(game(b).chatHistory.at(-1).status,'failed');
@@ -83,7 +83,7 @@ test('participant layout follows the requested order and root assignment exists 
   assert.equal(a.document.querySelector('.animal-card small').textContent.trim(),'只');
   assert.doesNotMatch(a.document.querySelector('.animal-card').textContent,/每个小图案代表1只/);
   assert.doesNotMatch(a.document.getElementById('app').textContent,/试玩|预览|数量增加或减少会直观变化/);
-  press(a,'adopt');assert.deepEqual([...a.document.querySelectorAll('.plant input')].map(x=>Number(x.value)),game(a).ai.recipe);
+  press(a,'adopt');assert.deepEqual([...a.document.querySelectorAll('.plant select')].map(x=>Number(x.value)),game(a).ai.recipe);
   assert.equal(a.document.querySelector('[data-do=feed]').disabled,true);
   assert.equal(a.document.querySelector('[data-do=reset]'),null);
  }finally{a.close();}

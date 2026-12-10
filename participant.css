@@ -55,8 +55,8 @@ main{max-width:1000px;margin:30px auto 36px}
 .recipe-card .plant{padding:17px 8px}
 .recipe-card .plant b{font-size:14px}
 .recipe-card .plant .icon{font-size:35px;margin:10px 0}
-.recipe-card .plant input{font-size:20px;width:74px;padding:10px 0}
-.recipe-card .plant input:focus{border-color:#256b57}
+.recipe-card .plant select{font-size:20px;width:74px;padding:10px 0}
+.recipe-card .plant select:focus{border-color:#256b57}
 .feed-actions{justify-content:flex-end;margin-bottom:0}
 .feed-actions [data-do=feed]{min-width:170px;padding:14px 24px}
 .intro-card{max-width:760px;margin:52px auto;padding:32px}
@@ -66,7 +66,7 @@ main{max-width:1000px;margin:30px auto 36px}
 .rule-option:has(input:checked){background:#edf5ed;border-color:#28725a}
 .rule-option input{margin-top:6px;flex:none}
 .rule-option .food{padding:0;border:0;background:transparent;font-size:inherit;white-space:normal}
-@media(max-width:600px){header{padding:16px 18px}.header-caption{display:none}main{margin-top:20px;padding:0 14px}.goal,.history-card,.animal-card{padding:16px}.goal .between{align-items:flex-start;gap:8px}.goal-title{font-size:16px}.goal-summary{font-size:13px}.recipe-card .plants{gap:5px}.recipe-card .plant{padding:12px 2px}.recipe-card .plant b{font-size:11px}.recipe-card .plant .icon{font-size:27px}.recipe-card .plant input{font-size:18px;width:45px}.intro-card{padding:22px;margin:26px auto}.feed-actions [data-do=feed]{width:100%}.creatures{gap:5px}.critter{width:27px;height:27px;line-height:27px}}
+@media(max-width:600px){header{padding:16px 18px}.header-caption{display:none}main{margin-top:20px;padding:0 14px}.goal,.history-card,.animal-card{padding:16px}.goal .between{align-items:flex-start;gap:8px}.goal-title{font-size:16px}.goal-summary{font-size:13px}.recipe-card .plants{gap:5px}.recipe-card .plant{padding:12px 2px}.recipe-card .plant b{font-size:11px}.recipe-card .plant .icon{font-size:27px}.recipe-card .plant select{font-size:18px;width:45px}.intro-card{padding:22px;margin:26px auto}.feed-actions [data-do=feed]{width:100%}.creatures{gap:5px}.critter{width:27px;height:27px;line-height:27px}}
 
 .chat-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:13px}
 .chat-shortcuts .secondary{min-width:0;text-align:left;white-space:normal;line-height:1.6;padding:10px 14px}
@@ -242,3 +242,8 @@ main{max-width:1000px;margin:30px auto 36px}
 .self-estimate-options label{display:flex;align-items:center;gap:12px;border:1px solid #b8cdbf;border-radius:10px;padding:18px;font-size:20px;min-height:66px;cursor:pointer}
 .self-estimate-options label:has(input:checked){background:#eaf3ed;border-color:#256b57}.self-estimate-options input{width:24px;height:24px;margin:0;accent-color:#256b57}
 @media(max-width:600px){.self-assessment{margin:20px auto}.self-assessment h2{font-size:22px}.self-estimate-options{gap:10px}.self-estimate-options label{padding:14px 10px;font-size:18px}}
+
+/* Native quantity chooser: no text keyboard or zero deletion; large tablet/phone touch targets. */
+.recipe-card .plant select{max-width:100%;min-height:46px;border:1px solid #aebdad;border-radius:8px;background-color:#fff;color:#20302a;font:inherit;font-size:20px;text-align:center;cursor:pointer;padding:8px 4px}
+.recipe-card .plant select:focus-visible{outline:2px solid #256b57;outline-offset:2px}
+@media(max-width:600px){.recipe-card .plant select{width:100%;min-height:46px;font-size:18px;padding:8px 2px}}
