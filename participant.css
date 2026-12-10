@@ -247,3 +247,12 @@ main{max-width:1000px;margin:30px auto 36px}
 .recipe-card .plant select{max-width:100%;min-height:46px;border:1px solid #aebdad;border-radius:8px;background-color:#fff;color:#20302a;font:inherit;font-size:20px;text-align:center;cursor:pointer;padding:8px 4px}
 .recipe-card .plant select:focus-visible{outline:2px solid #256b57;outline-offset:2px}
 @media(max-width:600px){.recipe-card .plant select{width:100%;min-height:46px;font-size:18px;padding:8px 2px}}
+
+/* One on-page wheel on all devices: fixed 44px rows, native touch scrolling, mouse and keyboard support. */
+.quantity-wheel-shell{position:relative;max-width:110px;margin:10px auto 0;border:1px solid #c4d6c8;border-radius:10px;overflow:hidden;background:#fff}
+.quantity-wheel{height:132px;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scrollbar-width:none;touch-action:pan-y;-webkit-overflow-scrolling:touch;user-select:none;position:relative;z-index:1}
+.quantity-wheel::-webkit-scrollbar{display:none}.quantity-wheel-spacer{height:44px;pointer-events:none;scroll-snap-align:none}
+.quantity-wheel .quantity-wheel-number{display:block;flex:none;width:100%;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#8a9d8e;font:inherit;font-size:23px;line-height:44px;text-align:center;scroll-snap-align:center;cursor:pointer}
+.quantity-wheel .quantity-wheel-number.is-current{color:#1d5e47;font-weight:750;font-size:27px}
+.quantity-wheel-center{position:absolute;top:44px;left:0;right:0;height:44px;border-block:2px solid #78a98d;background:#edf5ee;pointer-events:none;z-index:0}
+.quantity-wheel:focus-visible{outline:2px solid #256b57;outline-offset:-3px}.recipe-card .plant .quantity-direct{margin:7px 0 0;border:0;font-size:12px}.quantity-direct summary{color:#426a56;font-size:12px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.quantity-direct select{margin-top:5px}.recipe-card .plant .note{line-height:1.5}

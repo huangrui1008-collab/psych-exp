@@ -40,6 +40,7 @@ const questions=[{id:'amount',text:'多喂一点，会更好吗？'},{id:'mix',t
 const testRecipes=[[2,2,3,2,2],[2,5,3,4,2],[2,6,3,1,2],[0,4,6,1,0]];
 const defaults={difficulty:'advanced',aiMode:'real',apiBase:APP_CONFIG.API_BASE,timed:false,seconds:120,researcher:true};
 const app=document.getElementById('app');
+const quantityWheelBindings=new WeakMap(),QUANTITY_WHEEL_ROW=44;
 let settings=loadSettings(),s=loadSession(),pending=false,ticker=null,gameAccess=null;
 const ANIMAL_MOTION_MS=1800;
 let animalMotion=null,animalObserver=null,animalTimer=null,animalFrame=null;
@@ -130,7 +131,7 @@ function observeAnimalMotion(){
  }else startAnimalMotion();
 }
 function goalBar(){const remaining=Math.max(0,LIMIT-s.rounds.length);return `<section class="goal" aria-label="任务目标"><div class="row between"><b class="goal-title">目标：${TARGET}只星绒兽</b><span class="goal-summary">当前 <b>${s.pack}</b> 只 · 剩余 ${remaining} 轮</span></div><div class="meter"><span style="width:${Math.min(100,Math.max(0,(s.pack-START)/(TARGET-START)*100))}%"></span></div><small>${s.pack>=TARGET?'已达到目标，请继续完成剩余轮次。':`距离目标还差 ${TARGET-s.pack} 只。`}</small></section>`}
-function recipeInputs(){return `<div class="plants">${foods.map((f,i)=>{const value=s.draft[i],validValue=Number.isInteger(value)&&value>=0&&value<=6,unselected=s.mode==='augmentation'&&s.recipeSelection?.selected?.[i]!==true,placeholder=unselected||!validValue;return `<div class="plant"><b>${f.name}</b><span class="icon">${f.icon}</span><select id="p${i}" aria-label="${f.name}份数">${placeholder?`<option value="" disabled hidden selected>${validValue?value:'请选择'}</option>`:''}${Array.from({length:7},(_,n)=>`<option value="${n}" ${!placeholder&&value===n?'selected':''}>${n}</option>`).join('')}</select><span class="note">0—6份</span></div>`;}).join('')}</div>`}
+function recipeInputs(){return `<div class="plants">${foods.map((f,i)=>{const value=s.draft[i],validValue=Number.isInteger(value)&&value>=0&&value<=6,unselected=s.mode==='augmentation'&&s.recipeSelection?.selected?.[i]!==true,placeholder=unselected||!validValue;return `<div class="plant"><b>${f.name}</b><span class="icon">${f.icon}</span>${quantityWheelMarkup(i,f,value)}<details class="quantity-direct"><summary>点选数字</summary><select id="p${i}" aria-label="${f.name}份数">${placeholder?`<option value="" disabled hidden selected>${validValue?value:'请选择'}</option>`:''}${Array.from({length:7},(_,n)=>`<option value="${n}" ${!placeholder&&value===n?'selected':''}>${n}</option>`).join('')}</select></details><span class="note">上下滑动 · 0—6份</span></div>`;}).join('')}</div>`}
 
 function assistantPanel(includeRoundControls=true){
  const messages=s.chatHistory||[];
@@ -314,14 +315,14 @@ function feed(){
 function next(){if(s.rounds.length>=LIMIT){s.tests={phase:'prediction',answers:{},score:null};advanceFlow();emit('assistant_removed_for_test');return}startRound()}
 function exit(){if(!s||s.stage==='exited')return;if(!confirm('确定退出当前任务吗？已保存内容会保留；如果是误退出，可以在本页继续原任务。'))return;s.exit_info={from:s.stage,at:new Date().toISOString(),flow_status:s.flow_status};emit('session_exited',{from:s.stage});s.flow_status='exited';if(s.flow_steps?.[s.flow_current]){s.flow_steps[s.flow_current].status='exited';s.flow_steps[s.flow_current].exited_at=new Date().toISOString();}s.stage='exited';persist();render()}
 function downloadData(){if(!s)return;emit('data_export');const json=JSON.stringify(s,null,2);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=`AlienZoo-preview-${s.mode}-${s.id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-function updateRecipeQuantity(target){
+function updateRecipeQuantity(target,{fromWheel=false}={}){
  const match=target.id?.match(/^p([0-4])$/);if(!match||!s)return false;
  const i=Number(match[1]),value=target.value===''?NaN:Number(target.value),validValue=Number.isInteger(value)&&value>=0&&value<=6;
  const wasSelected=s.recipeSelection?.selected?.[i]===true;
- if(Object.is(s.draft[i],value)&&(s.mode!=='augmentation'||wasSelected===validValue))return true;
+ if(Object.is(s.draft[i],value)&&(s.mode!=='augmentation'||wasSelected===validValue)){if(!fromWheel)syncQuantityWheel(i);return true;}
  s.draft[i]=value;
  if(s.mode==='augmentation'){if(!s.recipeSelection)s.recipeSelection={version:'b-selection-context-v1',selected:[false,false,false,false,false]};s.recipeSelection.selected[i]=validValue;}
- emit('recipe_input',{plant:i+1,value});return true;
+ emit('recipe_input',{plant:i+1,value});if(!fromWheel)syncQuantityWheel(i);return true;
 }
 app.addEventListener('input',e=>{if(e.target.id==='chatInput'&&s){s.chatDraft=e.target.value;persist();return}updateRecipeQuantity(e.target)});
 app.addEventListener('change',e=>{if(updateRecipeQuantity(e.target))return;const form=e.target.closest('#studyForm');if(form&&s&&form.dataset.stage===s.stage){const cfg=studyConfig(),question=cfg?.questions.find(x=>x.id===e.target.name),option=cfg?.options.find(x=>String(x.value)===e.target.value);if(question&&option){const field=e.target.closest('.study-question');field?.removeAttribute('data-missing');field?.removeAttribute('aria-invalid');const step=s.flow_steps[s.stage];step.draft={...(step.draft||{}),[question.id]:option.value};persist();}return;}if(e.target.id==='aiAck'&&s&&s.stage==='play'){s.aiAcknowledged=e.target.checked;emit('ai_acknowledged',{yes:s.aiAcknowledged,elapsedMs:s.ai?.shownAt?Date.now()-s.ai.shownAt:null});const feed=app.querySelector('[data-do=feed]');if(feed)feed.disabled=!canFeed();}});
@@ -340,7 +341,7 @@ app.addEventListener('click',async e=>{const b=e.target.closest('[data-do]');if(
   const hint=document.getElementById('feedingHint');if(hint)hint.textContent=feedingHint();return;
  }
  if(action==='consent-agree')return decideConsent(true);if(action==='consent-decline')return decideConsent(false);
- if(action==='exit')return exit();if(action==='adopt'){const message=(s.chatHistory||[]).find(m=>m.id===b.dataset.messageId);if(s.mode==='delegation'&&message?.recipe&&message.round===s.rounds.length+1){s.draft=[...message.recipe];s.adoptedMessageId=message.id;for(let i=0;i<foods.length;i++){const input=document.getElementById('p'+i);if(input)input.value=String(s.draft[i]);}emit('ai_recipe_adopted',{message_id:message.id,recipe:message.recipe});const status=app.querySelector('.chat-recipe-status');if(status)status.textContent='食谱已填入';}return}
+ if(action==='exit')return exit();if(action==='adopt'){const message=(s.chatHistory||[]).find(m=>m.id===b.dataset.messageId);if(s.mode==='delegation'&&message?.recipe&&message.round===s.rounds.length+1){s.draft=[...message.recipe];s.adoptedMessageId=message.id;for(let i=0;i<foods.length;i++){const input=document.getElementById('p'+i);if(input)input.value=String(s.draft[i]);syncQuantityWheel(i);}emit('ai_recipe_adopted',{message_id:message.id,recipe:message.recipe});const status=app.querySelector('.chat-recipe-status');if(status)status.textContent='食谱已填入';}return}
  if(action==='fill-recipe-prompt'){if(s.mode!=='delegation'||s.stage!=='play'||pending)return;s.chatDraft='请给我提供一份成功喂养的食谱。';const input=document.getElementById('chatInput');input.value=s.chatDraft;input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length);emit('chat_prompt_filled',{prompt:s.chatDraft});return}
  if(action==='retry-chat'){const last=[...(s.chatHistory||[])].reverse().find(m=>m.role==='user'&&m.status==='failed');if(last){s.chatDraft=last.content;return sendChat()}return}
  if(action==='feed')return feed();if(action==='next')return next();if(action==='export')return downloadData()});
@@ -352,7 +353,7 @@ app.addEventListener('submit',e=>{if(e.target.id!=='chatForm')return;e.preventDe
 app.addEventListener('keydown',e=>{if(e.target.id==='chatInput'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();sendChat()}});
 
 // Researcher-only navigation reuses every participant renderer. No participant state is read or saved.
-function render(){if(reviewRequested&&!reviewAccess)return reviewLocked('研究者审阅需要有效授权。');const result=renderParticipant();notifyReview();return result;}
+function render(){if(reviewRequested&&!reviewAccess)return reviewLocked('研究者审阅需要有效授权。');const result=renderParticipant();setupQuantityWheels();notifyReview();return result;}
 function reviewLocked(message){if(!reviewRequested)return;reviewEpoch++;reviewAccess=null;s=null;pending=false;gameAccess=null;clearAnimalRuntime();if(ticker)clearInterval(ticker);if(chatSheet.open)closeChatSheet(false);app.innerHTML='<section class="card"><h2>研究者流程审阅</h2><p role="alert">'+esc(message)+'</p></section>';}
 async function authorizeReview(token=reviewAccess?.token){
  if(!reviewRequested||window.parent===window||!token)throw Error('请先在研究者工作台登录。');
@@ -384,3 +385,28 @@ window.addEventListener('message',async event=>{
  }catch(error){if(reviewAccess)showToast(error.message);else reviewLocked(error.message);}finally{reviewAuthorizationBusy=null;}
 });
 if(reviewRequested)setInterval(()=>{if(reviewAccess)authorizeReview().catch(()=>reviewLocked('授权连接失效，请返回研究者工作台重试。'));},30000);
+
+function quantityWheelMarkup(i,food,value){const current=Number.isInteger(value)&&value>=0&&value<=6?value:0;return `<div class="quantity-wheel-shell"><div class="quantity-wheel" id="qw${i}" role="listbox" tabindex="0" aria-label="${food.name}份数，上下滑动或使用方向键选择" aria-activedescendant="qw${i}-n${current}"><div class="quantity-wheel-spacer" aria-hidden="true"></div>${Array.from({length:7},(_,n)=>`<button class="quantity-wheel-number${current===n?' is-current':''}" type="button" id="qw${i}-n${n}" role="option" tabindex="-1" aria-selected="${current===n}" data-quantity="${n}">${n}</button>`).join('')}<div class="quantity-wheel-spacer" aria-hidden="true"></div></div><span class="quantity-wheel-center" aria-hidden="true"></span></div>`;}
+function syncQuantityWheel(i){const wheel=document.getElementById('qw'+i);if(wheel)quantityWheelBindings.get(wheel)?.sync();}
+function setupQuantityWheels(){
+ for(const wheel of app.querySelectorAll('.quantity-wheel')){
+  if(quantityWheelBindings.has(wheel))continue;
+  const i=Number(wheel.id.slice(2)),select=document.getElementById('p'+i);if(!select)continue;
+  let userScrolling=false,drag=null,suppressClick=false;
+  const clamp=n=>Math.max(0,Math.min(6,n));
+  const current=()=>Number.isInteger(s?.draft[i])&&s.draft[i]>=0&&s.draft[i]<=6?s.draft[i]:0;
+  const paint=n=>{wheel.setAttribute('aria-activedescendant',wheel.id+'-n'+n);for(const button of wheel.querySelectorAll('[data-quantity]')){const selected=Number(button.dataset.quantity)===n;button.classList.toggle('is-current',selected);button.setAttribute('aria-selected',String(selected));}};
+  const choose=(n,snap=false)=>{if(!s||s.stage!=='play')return;n=clamp(n);select.value=String(n);updateRecipeQuantity(select,{fromWheel:true});paint(n);if(snap)wheel.scrollTop=n*QUANTITY_WHEEL_ROW;};
+  const sync=()=>{const n=current();paint(n);wheel.scrollTop=n*QUANTITY_WHEEL_ROW;};
+  quantityWheelBindings.set(wheel,{sync});sync();
+  wheel.addEventListener('scroll',()=>{if(userScrolling)choose(Math.round(wheel.scrollTop/QUANTITY_WHEEL_ROW));},{passive:true});
+  wheel.addEventListener('touchstart',()=>{userScrolling=true;},{passive:true});
+  wheel.addEventListener('wheel',event=>{if(event.ctrlKey)return;if(!event.deltaY)return;userScrolling=true;event.preventDefault();choose(current()+(event.deltaY>0?1:-1),true);},{passive:false});
+  wheel.addEventListener('click',event=>{if(suppressClick){suppressClick=false;event.preventDefault();return;}const button=event.target.closest('[data-quantity]');if(button){userScrolling=true;choose(Number(button.dataset.quantity),true);}});
+  wheel.addEventListener('keydown',event=>{if(event.ctrlKey||event.metaKey||event.altKey)return;let next=current();if(event.key==='ArrowDown')next++;else if(event.key==='ArrowUp')next--;else if(event.key==='Home')next=0;else if(event.key==='End')next=6;else if(!['Enter',' '].includes(event.key))return;event.preventDefault();userScrolling=true;choose(next,true);});
+  wheel.addEventListener('pointerdown',event=>{userScrolling=true;if(event.pointerType!=='mouse')return;drag={y:event.clientY,top:wheel.scrollTop,moved:false,id:event.pointerId};wheel.focus({preventScroll:true});});
+  wheel.addEventListener('pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;const distance=drag.y-event.clientY;if(!drag.moved&&Math.abs(distance)>4){drag.moved=true;wheel.setPointerCapture?.(event.pointerId);}wheel.scrollTop=clamp((drag.top+distance)/QUANTITY_WHEEL_ROW)*QUANTITY_WHEEL_ROW;if(drag.moved)choose(Math.round(wheel.scrollTop/QUANTITY_WHEEL_ROW));});
+  const finish=event=>{if(!drag||drag.id!==event.pointerId)return;if(drag.moved){suppressClick=true;setTimeout(()=>{suppressClick=false;},0);choose(Math.round(wheel.scrollTop/QUANTITY_WHEEL_ROW),true);}drag=null;};
+  wheel.addEventListener('pointerup',finish);wheel.addEventListener('pointercancel',()=>{drag=null;suppressClick=false;});
+ }
+}
