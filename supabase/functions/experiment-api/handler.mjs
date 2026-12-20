@@ -49,7 +49,7 @@ export function createHandler({store, materials:m, auth, ai, gameAI, gameCapabil
   const gameChat=createGameChatRouter({store,ready,ai:gameAI,capabilities:gameCapabilities,enabled:gameEnabled,dailyLimit:gameDailyLimit,sessionLimit:gameSessionLimit});
   return async req => {
     const origin=req.headers.get('Origin');
-    const cors={'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, apikey, X-Session-Token, X-Game-Token','Access-Control-Max-Age':'600','Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'};
+    const cors={'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization, apikey, X-Session-Token, X-Game-Token, X-Participant-Token','Access-Control-Max-Age':'600','Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'};
     if (origin && !origins.includes(origin)) return new Response(JSON.stringify({error:'来源未获允许'}),{status:403,headers:cors});
     if (origin) cors['Access-Control-Allow-Origin']=origin;
     const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:cors});

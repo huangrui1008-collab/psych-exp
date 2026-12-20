@@ -14,6 +14,53 @@ const selfEstimateOptions=['0-2题','3-5题','6-8题','9-10题'];
 const stableJSON=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const sameJSON=(a,b)=>stableJSON(a)===stableJSON(b);
 const validRecipe=x=>Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=6);
+// The only mutable message field is a pending request's terminal status.
+export function protectHistory(old,next){
+ if((old.events||[]).some((ev,i)=>!sameJSON(ev,next.events[i])))fail(409,'操作记录不连续，请保留此页面并联系研究者');
+ for(const [i,msg] of (old.chatHistory||[]).entries()){
+   const fresh=next.chatHistory[i];
+   if(!fresh||!(msg.status===fresh.status||msg.status==='pending'&&['sent','failed'].includes(fresh.status))||
+       !sameJSON({...msg,status:fresh.status},fresh))fail(409,'对话记录不连续，请保留此页面并联系研究者');
+ }
+}
+export function confirmTurns(record,archive){
+ const requests=new Map(archive.filter(e=>e.kind==='request').map(e=>[e.key,e.payload]));
+ const replies=new Map(archive.filter(e=>e.kind==='reply').map(e=>[e.key,e.payload]));
+ for(const [i,m] of record.chatHistory.entries()){
+  if(m.role!=='assistant')continue;
+  const previous=record.chatHistory[i-1],ask=requests.get(m.requestId),reply=replies.get(m.requestId);
+  if(!previous||m.requestId!==previous.id||ask?.text!==previous.content||reply?.text!==m.content||
+    ask?.round!==m.round||reply?.round!==m.round||!sameJSON(reply?.recipe??null,m.recipe??null))fail(409,'请保持页面打开，正在核对已收到的 AI 回复');
+ }
+}
+export function verifyFinal(record){
+ const events=record.events,chat=record.chatHistory;
+ const byId=new Map(chat.map(m=>[m.id,m]));
+ const asked=new Map(events.filter(e=>e.type==='ai_requested').map(e=>[e.message_id,e]));
+ const answered=new Map(events.filter(e=>e.type==='ai_response_shown').map(e=>[e.message_id,e]));
+ const feeds=events.filter(e=>e.type==='feeding_complete');
+ const bad=()=>fail(409,'记录核对未通过，请保留页面并联系研究者');
+ if(byId.size!==chat.length||asked.size+answered.size!==chat.length||feeds.length!==10)bad();
+ for(const [i,m] of chat.entries()){
+  const user=m.role==='user',ev=(user?asked:answered).get(m.id);
+  if(!m.content||!ev||m.round!==ev.round||m.content!==(user?ev.message:ev.text)||m.status==='pending')bad();
+  if(user&&m.status==='sent'&&(chat[i+1]?.role!=='assistant'||chat[i+1].round!==m.round))bad();
+  if(!user&&(m.role!=='assistant'||chat[i-1]?.role!=='user'||chat[i-1]?.status!=='sent'))bad();
+ }
+ let consultations=0;
+ for(const [i,row] of record.rounds.entries()){
+   const n=i+1;
+   if(!sameJSON(feeds[i].row,row))bad();
+   if(row.aiConsulted){
+     consultations++;
+     if(!row.aiAcknowledged||!chat.some(m=>m.round===n&&m.role==='assistant'&&m.content===row.aiText)||
+        !events.some(e=>e.round===n&&e.type==='ai_acknowledged'&&e.yes))bad();
+   }else if(record.mode!=='augmentation'||consultations<3||!row.selfDecidedWithoutReply||
+      !events.some(e=>e.round===n&&e.type==='round_self_decision_selected'))bad();
+   if(row.adoptedMessageId&&byId.get(row.adoptedMessageId)?.round!==n)bad();
+ }
+ if(Object.keys(record.tests?.answers||{}).length!==10||!record.consent?.obtained)bad();
+}
 export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
  if(record?.review_only===true||record?.test_label==='researcher-review')fail(400,'研究者审阅不能保存为被试数据');
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
@@ -62,7 +109,7 @@ export function validateSnapshot(record,row,receivedAt=new Date().toISOString())
  }
  // Preserve existing trial flags and historical placeholders; never invent consent or self-assessment answers.
  const retainedMetadata=Object.hasOwn(row.record||{},'consent_material_version')?{consent_material_version:row.record.consent_material_version}:{};
- return {...record,is_test:true,consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
+ return {...record,is_test:row.record?.is_test??(record.release!=='2026.12.20'||!!record.test_label||record.is_test===true),consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
 }
 export function createAlienDataHandler({store,auth,ready,origins,random=()=>crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'A':'B',now=()=>new Date().toISOString()}){
  return async req=>{
@@ -79,16 +126,19 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
     if(!user)fail(401,'请先登录研究者账号');
     if(user.email?.trim().toLowerCase()!==owner||!user.email_confirmed_at||!await store.isResearcher(user.id))fail(403,'仅已授权的研究者可查看和下载');
     if(req.method!=='GET')fail(405,'研究者接口仅允许读取');
+    if(route==='/research/balance')return response(await store.balance());
     if(route==='/research/schema')return response(await store.schema());
     if(route!=='/research/records')fail(404,'接口不存在');
     const source=url.searchParams.get('source')||'alien',offset=Number(url.searchParams.get('offset')||0),before=url.searchParams.get('before');
     if(source!=='alien'||!Number.isSafeInteger(offset)||offset<0||before&&Number.isNaN(Date.parse(before)))fail(400,'分页参数无效');
-    const snapshot=before||now();const rows=await store.list(offset,201,snapshot);
-    return response({rows:rows.slice(0,200).map(({token_hash,snapshot_hash,...safe})=>safe),has_more:rows.length>200,offset,source:'alien',before:snapshot});
+    const snapshot=before||now();const limit=url.searchParams.get('audit')==='1'?15:200;
+    const rows=await store.list(offset,limit+1,snapshot);
+    if(limit===15&&store.decorate)await store.decorate(rows.slice(0,limit));
+    return response({rows:rows.slice(0,limit).map(({token_hash,snapshot_hash,...safe})=>safe),has_more:rows.length>limit,offset,source:'alien',before:snapshot});
    }
-   if(req.method!=='POST'||!['/start','/save'].includes(route))fail(404,'接口不存在');
-   if(Number(req.headers.get('Content-Length')||0)>1500000)fail(413,'记录过大');
-   const raw=await req.text();if(new TextEncoder().encode(raw).length>1500000)fail(413,'记录过大');
+   if(req.method!=='POST'||!['/start','/save','/journal'].includes(route))fail(404,'接口不存在');
+   if(Number(req.headers.get('Content-Length')||0)>5000000)fail(413,'记录过大');
+   const raw=await req.text();if(new TextEncoder().encode(raw).length>5000000)fail(413,'记录过大');
    let b;try{b=JSON.parse(raw);}catch{fail(400,'请求格式无效');}
    const token=req.headers.get('X-Participant-Token')||'';
    if(!uuid.test(b?.pid||'')||!tokenPattern.test(token))fail(401,'本次参与凭据无效');
@@ -105,7 +155,20 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
     return response({pid:row.pid,group:row.group_name,entry_mode:row.entry_mode,client_seq:row.client_seq,status:row.status});
    }
    if(!row)fail(409,'本次参与尚未登记');
+   if(route==='/journal'){
+    if(row.record?.consent?.obtained!==true||!['in_progress','exited'].includes(row.status))fail(409,'请先同步参与状态');
+    if(!Number.isSafeInteger(b.offset)||b.offset<0||b.offset>200000||!Array.isArray(b.events)||!b.events.length||b.events.length>100||
+      b.events.some(e=>!e||typeof e.type!=='string'||typeof e.time!=='string')||raw.length>250000)fail(400,'操作批次无效');
+    if(!await store.quota('alien-journal:'+row.pid+':'+Math.floor(Date.now()/60000),180))fail(429,'稍后重试');
+    await store.append(row.pid,b.offset,b.events);
+    return response({through:b.offset+b.events.length});
+   }
    if(!Number.isSafeInteger(b.seq)||b.seq<1)fail(400,'保存版本无效');
+   if(b.compact&&b.record?.events===null&&row.record?.consent?.obtained===true){
+     const journal=await store.journal(row.pid);
+     b.record.events=journal.slice(0,b.compact).map(e=>e.payload);
+     if(b.record.events.length!==b.compact||await hash(stableJSON(b.record.events))!==b.eventHash)fail(409,'操作记录校验失败');
+   }
    const record=validateSnapshot(b.record,row,now()),digest=await hash(JSON.stringify(record));
    if(b.seq===row.client_seq&&digest!==row.snapshot_hash)fail(409,'另一页面更新了本次记录，请关闭重复页面后刷新');
    if(b.seq<row.client_seq)fail(409,'当前页面记录较旧，请关闭重复页面后刷新');
@@ -115,6 +178,16 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
     const acknowledged=await store.update(row,{client_seq:b.seq});
     if(!acknowledged)fail(409,'保存确认发生并发冲突，请重试');
     return response({saved:true,pid:row.pid,client_seq:b.seq,status:row.status,updated_at:row.updated_at});
+   }
+   protectHistory(row.record||{},record);
+   if(row.record?.release&&row.record.release!==record.release)fail(409,'记录版本不一致');
+   if(record.stage==='done'&&record.release==='2026.12.20'){
+    verifyFinal(record);
+    if(store.turns)confirmTurns(record,await store.turns(row.pid));
+    if(store.journal){
+     const history=await store.journal(row.pid);
+     if(history.length!==record.events.length||!history.every((e,i)=>sameJSON(e.payload,record.events[i])))fail(409,'操作记录待核对，请保留页面并联系研究者');
+    }
    }
    if((row.record?.rounds?.length||0)>record.rounds.length||row.record?.rounds?.some((r,i)=>!sameJSON(r,record.rounds[i])))fail(409,'原有投喂记录不能回退或改写');
    for(const [stage,step]of Object.entries(row.record?.flow_steps||{}))if(step.responses&&!sameJSON(step.responses,record.flow_steps?.[stage]?.responses))fail(409,'已提交作答不能改写');

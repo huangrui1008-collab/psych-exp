@@ -45,14 +45,14 @@ export async function createPreviewServer({root=projectRoot,upstreamFetch=fetch}
    if(url.pathname.startsWith(dataPrefix)){
     if(!config.ALIEN_DATA_API_BASE)return answer(res,404,{error:'云端数据未启用。'});
     const route=url.pathname.slice(dataPrefix.length);
-    const allowed=req.method==='POST'?['/start','/save'].includes(route):req.method==='GET'?['/health','/research/schema','/research/records'].includes(route):false;
+    const allowed=req.method==='POST'?['/start','/save','/journal'].includes(route):req.method==='GET'?['/health','/research/schema','/research/records','/research/balance'].includes(route):false;
     if(!allowed)return answer(res,404,{error:'数据接口不存在。'});
     if(req.headers.origin&&req.headers.origin!==localOrigin||req.headers['sec-fetch-site']==='cross-site'||req.method==='POST'&&req.headers.origin!==localOrigin)return answer(res,403,{error:'仅允许当前本机页面调用。'});
     if(req.method==='POST'&&!String(req.headers['content-type']||'').startsWith('application/json'))return answer(res,415,{error:'请求格式无效。'});
     const headers={apikey:config.SUPABASE_KEY,...(req.method==='POST'?{'Content-Type':'application/json'}:{})};
     if(typeof req.headers['x-participant-token']==='string'&&req.headers['x-participant-token'].length<=1000)headers['X-Participant-Token']=req.headers['x-participant-token'];
     if(req.method==='GET'&&typeof req.headers.authorization==='string'&&req.headers.authorization.length<=8000)headers.Authorization=req.headers.authorization;
-    const body=req.method==='POST'?await requestBody(req,1500000,'保存记录过大。'):undefined;
+    const body=req.method==='POST'?await requestBody(req,5000000,'保存记录过大。'):undefined;
     const upstream=await upstreamFetch(config.ALIEN_DATA_API_BASE+route+url.search,{method:req.method,headers,...(body?{body}:{}),redirect:'error',signal:AbortSignal.timeout(25000)});
     let value;try{value=await upstream.json();}catch{return answer(res,502,{error:'数据服务暂未返回有效内容。'});}
     return answer(res,upstream.status,value);
@@ -67,6 +67,7 @@ export async function createPreviewServer({root=projectRoot,upstreamFetch=fetch}
     const body=await requestBody(req);
     try{JSON.parse(body);}catch{return answer(res,400,{error:'请求格式无效。'});}
     const headers={'Content-Type':'application/json',apikey:config.SUPABASE_KEY};
+    if(typeof req.headers['x-participant-token']==='string')headers['X-Participant-Token']=req.headers['x-participant-token'];
     const token=req.headers['x-game-token'];
     if(typeof token==='string'&&token.length<=1000)headers['X-Game-Token']=token;
     // This server-to-server call uses the same game capability checks as the site.
