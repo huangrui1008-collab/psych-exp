@@ -252,7 +252,46 @@ main{max-width:1000px;margin:30px auto 36px}
 .quantity-wheel-shell{position:relative;max-width:110px;margin:10px auto 0;border:1px solid #c4d6c8;border-radius:10px;overflow:hidden;background:#fff}
 .quantity-wheel{height:132px;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scrollbar-width:none;touch-action:pan-y;-webkit-overflow-scrolling:touch;user-select:none;position:relative;z-index:1}
 .quantity-wheel::-webkit-scrollbar{display:none}.quantity-wheel-spacer{height:44px;pointer-events:none;scroll-snap-align:none}
-.quantity-wheel .quantity-wheel-number{display:block;flex:none;width:100%;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#8a9d8e;font:inherit;font-size:23px;line-height:44px;text-align:center;scroll-snap-align:center;cursor:pointer}
+.quantity-wheel .quantity-wheel-number{display:block;flex:none;width:100%;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#8a9d8e;font:inherit;font-size:23px;line-height:44px;text-align:center;scroll-snap-align:center;scroll-snap-stop:always;cursor:pointer}
 .quantity-wheel .quantity-wheel-number.is-current{color:#1d5e47;font-weight:750;font-size:27px}
 .quantity-wheel-center{position:absolute;top:44px;left:0;right:0;height:44px;border-block:2px solid #78a98d;background:#edf5ee;pointer-events:none;z-index:0}
 .quantity-wheel:focus-visible{outline:2px solid #256b57;outline-offset:-3px}.recipe-card .plant .quantity-direct{margin:7px 0 0;border:0;font-size:12px}.quantity-direct summary{color:#426a56;font-size:12px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.quantity-direct select{margin-top:5px}.recipe-card .plant .note{line-height:1.5}
+
+/* Keep the current task in view. The complete schedule is opt-in. */
+.mission-tools{position:relative;margin:0 0 10px}
+.mission-tools .exit-button{position:absolute;right:0;top:2px}
+.mission-guide{margin:0;color:#315d4e;font-size:15px}
+.mission-guide summary{width:fit-content;max-width:calc(100% - 96px);line-height:24px;padding:10px 0}
+.mission-guide summary:focus-visible{outline:3px solid #d49b4b;outline-offset:2px}
+.mission-guide>div{background:white;border:1px solid #dce6dc;border-radius:12px;padding:15px 18px;color:#374f44}
+.mission-guide ul{list-style:none;padding:0;margin:10px 0}
+.mission-guide li{display:grid;grid-template-columns:6em 1fr auto;align-items:center;gap:6px;border-block-start:1px solid #e0e9e1;padding-block:8px;font-variant-numeric:tabular-nums}
+.mission-guide li:last-child{border-block-end:1px solid #e0e9e1}
+.mission-guide p{margin:0;font-size:inherit}
+.mission-totals{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:16px;color:#415f51;font-variant-numeric:tabular-nums}
+.mission-totals b{font-size:22px;color:#193f32}
+.mission .meter{height:8px;margin:10px 0 16px}
+.mission .meter:last-child{margin-bottom:0}
+.mission .meter span{border-radius:inherit}
+.mission-head{font-size:22px;line-height:1.45;margin:0;color:#1c483a}
+.mission p span{display:inline-block}
+.mission p{font-size:16px;margin:5px 0 0;color:#405b4f;line-height:1.6}
+.mission .mission-end{font-weight:600}
+.recipe-mission{margin:0 0 14px;font-weight:600;color:#20634b}
+@media(max-width:600px){
+ .mission-head{font-size:19px}
+ .mission-totals,.mission p{font-size:15px}
+ .mission-totals b{font-size:20px}
+ .mission .meter{margin:8px 0 13px}
+ .mission-tools{margin-bottom:6px}
+ .mission-guide>div{padding:12px;font-size:14px}
+ .mission-guide li{grid-template-columns:5em 1fr auto;gap:4px}
+}
+
+#consultationForm fieldset{margin:0;padding:0;border:0;min-width:0}
+#consultationForm legend{padding:0;margin:6px 0 14px;font-size:1.21rem;line-height:1.6;font-weight:700}
+#consultationForm .reason{display:flex;align-items:center;gap:12px;padding:10px 4px;min-height:44px;border-bottom:1px solid #e3ebe5;cursor:pointer}
+#consultationForm input{flex:none;width:20px;height:20px;margin:0;accent-color:#216b56}
+#consultationForm textarea{width:100%;margin-top:10px}
+#consultationForm [hidden]{display:none}
+#reasonStatus{margin-top:10px;color:#415c51}

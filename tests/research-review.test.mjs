@@ -43,3 +43,22 @@ test('review and participant use identical questionnaire/game markup for both gr
   const form=p.document.getElementById('studyForm');for(const input of form.querySelectorAll('[value="1"]')){input.checked=true;input.dispatchEvent(new p.w.Event('change',{bubbles:true}));}form.dispatchEvent(new p.w.Event('submit',{cancelable:true,bubbles:true}));await f.jump('feeding_game');assert.equal(f.b.document.getElementById('app').innerHTML,p.document.getElementById('app').innerHTML);
  }finally{f.b.close();p.close();}}
 });
+
+test('researcher can jump to either consultation question in both groups without saving',async()=>{
+ for(const g of ['A','B']){
+  const f=review(g,{newRelease:true});
+  try{
+   await f.auth();
+   for(const stage of ['feedback','consultation_some','consultation_all','done']){
+    await f.jump(stage);
+    assert.equal(f.messages.at(-1).stage,stage);
+    if(stage.startsWith('consultation_')){
+     assert.equal(f.b.document.querySelectorAll('#consultationForm input').length,7);
+     assert.match(f.b.document.querySelector('legend').textContent,stage.endsWith('all')?/每轮喂养/:/部分轮次/);
+    }
+   }
+   assert.ok(f.calls.every(c=>c.url.endsWith('/research/schema')));
+   assert.deepEqual(f.b.errors,[]);
+  }finally{f.b.close();}
+ }
+});

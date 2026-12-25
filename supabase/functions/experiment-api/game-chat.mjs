@@ -1,3 +1,4 @@
+import {coach,checkedReply} from './stage-coach.mjs';
 import { containsBDelegation } from './b-guidance.mjs';
 import { gameDifficulty } from './game-plans.mjs';
 // Game-only short-lived credentials. These never grant database or researcher access.
@@ -64,11 +65,23 @@ export function createGameChatRouter({store,ready,ai,capabilities,enabled=()=>tr
       const log=async(kind,payload)=>{if(key)await store.archive(access.sid,key,kind,payload)};
       await log('request',{round:b.round,text:messages.at(-1).content,recipe:b.recipe,selection:access.mode==='augmentation'?b.selection?.selected||null:null});
       try{
-      const result=await ai({mode:access.mode,round:b.round,difficulty:gameDifficulty(b),recipe:b.recipe,...(access.mode==='augmentation'&&b.selection?{selection:{version:'b-selection-context-v1',selected:[...b.selection.selected]}}:{}),messages,history:b.history.map(r=>({id:String(r.id||'R').slice(0,20),x:r.x,delta:r.delta}))});
+      const input={mode:access.mode,round:b.round,difficulty:gameDifficulty(b),recipe:b.recipe,...(access.mode==='augmentation'&&b.selection?{selection:{version:'b-selection-context-v1',selected:[...b.selection.selected]}}:{}),messages,history:b.history.map(r=>({id:String(r.id||'R').slice(0,20),x:r.x,delta:r.delta}))};
+      const staged=b.study_release==='stage-survey-v1';
+      let result;
+      if(staged){
+        let prepared=coach(input),raw,retries=0;
+        try{raw=await ai(prepared.body);}
+        catch(error){
+          if(error.status!==502||!/^AI本次未返回有效内容/.test(error.message))throw error;
+          retries=1;prepared=coach(input,true);raw=await ai(prepared.body);
+        }
+        try{result={...checkedReply(input,prepared,{...raw,source:'real'}),coach_version:b.study_release,retry_count:retries};}
+        catch{reject(502,'AI回复未通过本轮核对，请重试。');}
+      }else result=await ai(input);
       if(!result||typeof result.text!=='string'||!result.text.trim())reject(502,'AI暂未返回有效回复，请重试。');
-      if(access.mode==='augmentation'&&containsBDelegation(result.text))reject(502,'AI本次回复超出了分析与反馈范围，请重试上一条消息。');
+      if(access.mode==='augmentation'&&!result.formula_version&&containsBDelegation(result.text))reject(502,'AI本次回复超出了分析与反馈范围，请重试上一条消息。');
       if(access.mode==='delegation'&&result.recipe!=null&&!recipe(result.recipe))reject(502,'AI食谱格式暂不可用，请重新询问。');
-      const output={...(result.policy_version?{policy_version:result.policy_version}:{}),text:result.text.trim().slice(0,2400),...(access.mode==='delegation'&&recipe(result.recipe)?{recipe:result.recipe}:{}),...(access.mode==='delegation'&&recipe(result.recipe)&&Number.isInteger(result.expected_delta)?{expected_delta:result.expected_delta,recipe_rule_version:result.recipe_rule_version,recipe_strategy_version:result.recipe_strategy_version}:{}),...(access.mode==='augmentation'&&typeof result.guidance_version==='string'?{guidance_version:result.guidance_version.slice(0,100),guidance_rule_version:typeof result.guidance_rule_version==='string'?result.guidance_rule_version.slice(0,100):null}:{}),source:'real',model:typeof result.model==='string'?result.model.slice(0,100):null};
+      const output={...(staged?{coach_version:result.coach_version,retry_count:result.retry_count,formula_version:result.formula_version||null,model_text:result.model_text||null}:{}),...(result.policy_version?{policy_version:result.policy_version}:{}),text:result.text.trim().slice(0,2400),...(access.mode==='delegation'&&recipe(result.recipe)?{recipe:result.recipe}:{}),...(access.mode==='delegation'&&recipe(result.recipe)&&Number.isInteger(result.expected_delta)?{expected_delta:result.expected_delta,recipe_rule_version:result.recipe_rule_version,recipe_strategy_version:result.recipe_strategy_version}:{}),...(access.mode==='augmentation'&&typeof result.guidance_version==='string'?{guidance_version:result.guidance_version.slice(0,100),guidance_rule_version:typeof result.guidance_rule_version==='string'?result.guidance_rule_version.slice(0,100):null}:{}),source:'real',model:typeof result.model==='string'?result.model.slice(0,100):null};
       await log('reply',{round:b.round,...output,usage:result.usage||null});
       return response(output);
       }catch(error){

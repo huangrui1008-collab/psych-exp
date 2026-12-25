@@ -1,3 +1,6 @@
+import './consultation.js';
+const survey=globalThis.AlienStudy;
+const liveRelease=value=>value==='2026.12.20'||value===survey.release;
 import {STUDY2_CONSENT,STUDY2_CONSENT_MATERIALS} from '../_shared/consent-material.mjs';
 import {STUDY2_SCALES} from '../_shared/alien-scales.mjs';
 import {recipeOutcome} from '../experiment-api/game-plans.mjs';
@@ -51,11 +54,12 @@ export function verifyFinal(record){
  for(const [i,row] of record.rounds.entries()){
    const n=i+1;
    if(!sameJSON(feeds[i].row,row))bad();
+   if(record.release===survey.release&&(row.aiRequested!==chat.some(m=>m.role==='user'&&m.round===n)||row.aiConsulted!==chat.some(m=>m.role==='assistant'&&m.round===n)))bad();
    if(row.aiConsulted){
      consultations++;
      if(!row.aiAcknowledged||!chat.some(m=>m.round===n&&m.role==='assistant'&&m.content===row.aiText)||
         !events.some(e=>e.round===n&&e.type==='ai_acknowledged'&&e.yes))bad();
-   }else if(record.mode!=='augmentation'||consultations<3||!row.selfDecidedWithoutReply||
+   }else if((record.mode!=='augmentation'&&record.release!==survey.release)||consultations<3||!row.selfDecidedWithoutReply||
       !events.some(e=>e.round===n&&e.type==='round_self_decision_selected'))bad();
    if(row.adoptedMessageId&&byId.get(row.adoptedMessageId)?.round!==n)bad();
  }
@@ -64,7 +68,8 @@ export function verifyFinal(record){
 export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
  if(record?.review_only===true||record?.test_label==='researcher-review')fail(400,'研究者审阅不能保存为被试数据');
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
- if(!visibleStages.includes(record.stage)||!stages.includes(record.flow_current)||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
+ const current=record.release===survey.release;
+ if(!(visibleStages.includes(record.stage)||current&&record.stage==='consultation')||!(stages.includes(record.flow_current)||current&&record.flow_current==='consultation')||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
  let count=20;
  for(const [i,r]of record.rounds.entries()){
   if(r.id!==`R${i+1}`||!validRecipe(r.x))fail(400,'实际投喂食谱格式无效');
@@ -80,6 +85,16 @@ export function validateSnapshot(record,row,receivedAt=new Date().toISOString())
    if(typeof step[key]!=='object'||Array.isArray(step[key]))fail(400,'量表作答格式无效');
    for(const [id,v]of Object.entries(step[key]))if(!cfg.questions.some(q=>q.id===id)||!cfg.options.some(o=>o.value===v))fail(400,'量表作答超出原有量尺');
    if(key==='responses'&&cfg.questions.some(q=>step[key][q.id]===undefined))fail(400,'已提交量表存在缺失作答');
+  }
+ }
+ if(current){
+  const step=record.flow_steps?.consultation;
+  if(!step)fail(400,'缺少任务体验环节');
+  if(record.flow_current==='consultation'||record.stage==='consultation'||record.stage==='done'||step.branch||step.draft||step.responses){
+   const usage=survey.usage(record.rounds);
+   if(!usage||step.source_version!==survey.release||step.branch!==usage.branch||!sameJSON(step.usage,usage))fail(400,'任务体验与咨询记录不一致');
+   if(step.draft!=null&&!survey.valid(usage.branch,step.draft,true)||step.responses!=null&&!survey.valid(usage.branch,step.responses))fail(400,'任务体验选项无效');
+   if(record.stage==='done'&&(record.flow_current!=='consultation'||step.status!=='completed'||!step.responses))fail(400,'任务体验尚未完成');
   }
  }
  const estimate=record.flow_steps?.self_assessment;
@@ -109,7 +124,7 @@ export function validateSnapshot(record,row,receivedAt=new Date().toISOString())
  }
  // Preserve existing trial flags and historical placeholders; never invent consent or self-assessment answers.
  const retainedMetadata=Object.hasOwn(row.record||{},'consent_material_version')?{consent_material_version:row.record.consent_material_version}:{};
- return {...record,is_test:row.record?.is_test??(record.release!=='2026.12.20'||!!record.test_label||record.is_test===true),consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
+ return {...record,is_test:row.record?.is_test??(!liveRelease(record.release)||!!record.test_label||record.is_test===true),consent:verifiedConsent,schema_version:'alien-zoo-cloud-v1',...retainedMetadata};
 }
 export function createAlienDataHandler({store,auth,ready,origins,random=()=>crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'A':'B',now=()=>new Date().toISOString()}){
  return async req=>{
@@ -181,7 +196,7 @@ export function createAlienDataHandler({store,auth,ready,origins,random=()=>cryp
    }
    protectHistory(row.record||{},record);
    if(row.record?.release&&row.record.release!==record.release)fail(409,'记录版本不一致');
-   if(record.stage==='done'&&record.release==='2026.12.20'){
+   if(record.stage==='done'&&liveRelease(record.release)){
     verifyFinal(record);
     if(store.turns)confirmTurns(record,await store.turns(row.pid));
     if(store.journal){

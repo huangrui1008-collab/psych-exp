@@ -15,7 +15,13 @@ test('both groups have the same 0-6 on-page wheel at phone, tablet and desktop s
 test('computer mouse wheel, clicking and keyboard select exact bounded values; native select remains synchronized and explicit zero remains distinguishable',()=>{
  const b=browser('index',noAI,{url:root+'?group=B'});try{enterGame(b);const wheel=b.document.getElementById('qw0');b.document.getElementById('qw0-n0').click();assert.equal(read(b,'B').recipeSelection.selected[0],true);
   const event=new b.w.WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true});wheel.dispatchEvent(event);assert.equal(event.defaultPrevented,true);assert.equal(read(b,'B').draft[0],1);assert.equal(wheel.scrollTop,44);
-  for(let i=0;i<10;i++)wheel.dispatchEvent(new b.w.WheelEvent('wheel',{deltaY:120,cancelable:true}));assert.equal(read(b,'B').draft[0],6);assert.equal(wheel.scrollTop,264);
+  for(let i=0;i<10;i++)wheel.dispatchEvent(new b.w.WheelEvent('wheel',{deltaY:120,cancelable:true}));
+  assert.equal(read(b,'B').draft[0],1);assert.equal(wheel.scrollTop,44);
+  for(let i=1;i<=6;i++){
+   const notch=new b.w.WheelEvent('wheel',{deltaMode:1,deltaY:1,cancelable:true});
+   Object.defineProperty(notch,'timeStamp',{value:event.timeStamp+200*i});wheel.dispatchEvent(notch);
+  }
+  assert.equal(read(b,'B').draft[0],6);assert.equal(wheel.scrollTop,264);
   const ctrl=new b.w.WheelEvent('wheel',{deltaY:-100,ctrlKey:true,cancelable:true});wheel.dispatchEvent(ctrl);assert.equal(ctrl.defaultPrevented,false);assert.equal(read(b,'B').draft[0],6);
   for(const [key,n]of [['Home',0],['End',6],['ArrowUp',5],['ArrowDown',6]]){wheel.dispatchEvent(new b.w.KeyboardEvent('keydown',{key,cancelable:true}));assert.equal(read(b,'B').draft[0],n);}
   const select=b.document.getElementById('p0');select.value='3';select.dispatchEvent(new b.w.Event('change',{bubbles:true}));assert.equal(wheel.scrollTop,132);b.document.getElementById('qw0-n2').click();assert.equal(select.value,'2');assert.equal(read(b,'B').draft[0],2);assert.deepEqual(b.errors,[]);
@@ -26,4 +32,26 @@ test('mouse drag scrolls and snaps, while ordinary clicks are never captured bef
   pointer(b,wheel,'pointerdown',{pointerType:'mouse',pointerId:1,clientY:200});assert.equal(captures,0);pointer(b,wheel,'pointermove',{pointerId:1,clientY:24});assert.equal(captures,1);pointer(b,wheel,'pointerup',{pointerId:1});assert.equal(read(b,'A').draft[0],4);assert.equal(wheel.scrollTop,176);
   await tick();b.document.getElementById('qw0-n6').click();assert.equal(read(b,'A').draft[0],6);assert.equal(wheel.scrollTop,264);assert.deepEqual(b.errors,[]);
  }finally{b.close();}
+});
+test('one trackpad flick is one logged change even with a long tail, and reversing or pausing allows correction',()=>{
+ for(const g of ['A','B']){
+  const b=browser('index',noAI,{url:root+'?group='+g});try{
+   enterGame(b);
+   const wheel=b.document.getElementById('qw3');
+   const move=(time,deltaY)=>{
+    const event=new b.w.WheelEvent('wheel',{deltaY,cancelable:true});
+    Object.defineProperty(event,'timeStamp',{value:time});
+    wheel.dispatchEvent(event);
+   };
+   move(0,1);move(16,4);assert.equal(read(b,g).draft[3],0);
+   if(g==='B')assert.equal(read(b,g).recipeSelection.selected[3],false);
+   move(32,8);
+   for(let i=3;i<=30;i++)move(16*i,31-i);
+   assert.equal(read(b,g).draft[3],1);
+   move(620,80);assert.equal(read(b,g).draft[3],2);
+   move(650,-30);assert.equal(read(b,g).draft[3],1);
+   assert.deepEqual(read(b,g).events.filter(e=>e.type==='recipe_input').map(e=>e.value),[1,2,1]);
+   assert.deepEqual(b.errors,[]);
+  }finally{b.close();}
+ }
 });

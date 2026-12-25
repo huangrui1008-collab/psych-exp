@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const ownerEmail = 'huangrui1008@gmail.com';
 const alienCloudMode=!!APP_CONFIG.ALIEN_DATA_API_BASE;
-const alienPhases={consent:'知情同意',ai_literacy:'AI素养',feeding_game:'喂养游戏',independent_test:'独立测试',self_assessment:'自我评估',manipulation_check:'AI使用行为',agency:'代理感',visual_difference:'图形判断',psychological_ownership:'心理所有权',learning_gain:'学习获得感'};
+const alienPhases={consent:'知情同意',ai_literacy:'AI素养',feeding_game:'喂养游戏',independent_test:'独立测试',self_assessment:'自我评估',manipulation_check:'AI使用行为',agency:'代理感',visual_difference:'图形判断',psychological_ownership:'心理所有权',learning_gain:'学习获得感',consultation:'任务体验'};
 const recoveryRedirect = 'https://huangrui1008-collab.github.io/psych-exp/researcher.html';
 let recoveryToken = '';
 // Consume recovery credentials before any requests; never retain them in the URL or storage.
@@ -51,6 +51,10 @@ function audit(r){
  if(req.some(e=>!turns.some(m=>m.id===e.key&&m.content===e.payload.text))||resp.some(e=>!replies.some(m=>m.requestId===e.key&&m.content===e.payload.text))||d.release&&done&&(resp.length!==replies.length||req.length!==turns.length))reasons.push('服务器对话与页面记录不一致');
  if(done){
   if(feeds.length!==10||Object.keys(d.tests?.answers||{}).length!==10)reasons.push('投喂或独立测试不完整');
+  if(globalThis.AlienStudy&&d.release===globalThis.AlienStudy.release){
+   const step=d.flow_steps?.consultation,usage=globalThis.AlienStudy.usage(feeds);
+   if(!usage||usage.branch!==step?.branch||!globalThis.AlienStudy.valid(usage.branch,step.responses))reasons.push('任务体验缺少作答或分支不符');
+  }
   if(!d.consent?.obtained)reasons.push('未记录同意');
   for(const [stage,n]of Object.entries({ai_literacy:7,manipulation_check:12,agency:13,visual_difference:5,psychological_ownership:3,learning_gain:5,self_assessment:1})){
    const step=d.flow_steps?.[stage];
@@ -62,11 +66,24 @@ function audit(r){
  const result={kind,label,reasons,turns,replies,feeds,log,archive};
  auditCache.set(r,result);return result;
 }
+function consultationFields(d){
+ const step=d?.flow_steps?.consultation,study=globalThis.AlienStudy;
+ if(!step||!study)return {};
+ const usage=study.usage(d.rounds),q=study.questions[step.branch],a=step.responses;
+ return {consultation_branch:step.branch||'',consultation_question:q?.title||'',
+  r4_10_consulted:usage?.consulted.join('、'),r4_10_unanswered:usage?.unanswered.join('、'),r4_10_skipped:usage?.skipped.join('、'),
+  consultation_codes:a?.choices?.join('|')||'',consultation_reasons:a?.choices?.map(c=>q?.options[c]||c).join('、')||'',consultation_other:a?.other||''};
+}
 function answers(r){
  const d=r.data,rows=[];
  for(const [step,info] of Object.entries(d.flow_steps||{})){
   const cfg=typeof STUDY2_SCALES==='undefined'?null:step==='visual_difference'?STUDY2_SCALES.graphics:STUDY2_SCALES.scales[step];
   for(const [state,values] of [['已提交',info.responses],['草稿',info.responses?null:info.draft]]){
+   if(step==='consultation'){
+    const q=globalThis.AlienStudy?.questions[info.branch];
+    if(values?.choices?.length)rows.push({step,stage:alienPhases[step],item:info.branch,question:q?.title||'任务体验',value:values.choices.join('|'),label:values.choices.map(c=>q?.options[c]||c).join('、')+(values.other?'（'+values.other+'）':''),state});
+    continue;
+   }
    for(const [item,value] of Object.entries(values||{})){
     const q=cfg?.questions.find(q=>q.id===item);
     rows.push({step,stage:alienPhases[step]||step,item,question:q?.text||q?.label||(step==='self_assessment'?'你觉得自己刚才能答对几道题？':item),value,label:cfg?.options.find(o=>o.value===value)?.label||'',state});
@@ -115,6 +132,11 @@ function inspect(r){
    line('投喂 '+a.feeds.length+' 轮　咨询 '+a.feeds.filter(x=>x.aiConsulted).length+' 轮　自行决定 '+a.feeds.filter(x=>x.selfDecidedWithoutReply).length+' 轮　最终数量 '+(d.pack??'—'));
    const score=d.tests?.score;
    line('独立测试　'+(score?'食谱 '+score.prediction+'/4　植物 '+score.relevance+'/5　规律 '+score.rule+'/1':'尚未完成')+'　自评 '+(d.self_estimate||'未记录'));
+   if(d.flow_steps?.consultation){
+    const c=consultationFields(d);
+    line('第4–10轮　已获回复 '+(c.r4_10_consulted||'—')+'　未获回复 '+(c.r4_10_unanswered||'—')+'　未咨询 '+(c.r4_10_skipped||'—'));
+    if(c.consultation_question)line('任务体验　'+c.consultation_question+'\n'+(c.consultation_reasons||'未提交')+(c.consultation_other?'（'+c.consultation_other+'）':''));
+   }
    for(const [k,v] of Object.entries(d.flow_steps||{}))line((alienPhases[k]||k)+'　'+(v.placeholder?'旧版占位':v.status||'—')+'　'+dateText(v.entered_at)+' → '+dateText(v.exited_at));
   }else if(name==='AI 对话'){
    for(const m of list(d.chatHistory))card('第 '+m.round+' 轮 · '+roleLabel(m.role)+'　'+dateText(m.at)+(m.status==='failed'?'　发送失败':''),[m.content,m.recipe&&recipe(m.recipe),m.model,m.policyVersion||m.guidanceVersion].filter(Boolean).join('\n'),m.role);
@@ -163,7 +185,7 @@ function exportTables(rows,scope){
  for(const r of rows){
   const d=r.data,a=audit(r);
   const ids={pid:r.pid,group:r.group_name,version:d.release||'legacy',qa:isDeploymentCheck(r)};
-  tables.participants.push({...ids,status:r.status,entry:r.entry_mode,stage:r.current_step,consent:d.consent?.obtained,created:r.created_at,updated:r.updated_at,completed:r.completed_at,requests:r.request_count,questions:a.turns.length,replies:a.replies.length,feeds:a.feeds.length,events:a.log.length,animals:d.pack,self_estimate:d.self_estimate,...d.tests?.score,check:a.label,issues:a.reasons.join('；')});
+  tables.participants.push({...ids,...consultationFields(d),status:r.status,entry:r.entry_mode,stage:r.current_step,consent:d.consent?.obtained,created:r.created_at,updated:r.updated_at,completed:r.completed_at,requests:r.request_count,questions:a.turns.length,replies:a.replies.length,feeds:a.feeds.length,events:a.log.length,animals:d.pack,self_estimate:d.self_estimate,...d.tests?.score,check:a.label,issues:a.reasons.join('；')});
   for(const [i,m]of list(d.chatHistory).entries())tables.messages.push({...ids,sequence:i+1,...m});
   for(const v of a.feeds){
    const {chosen,method}=comparison(d,v),values={};
@@ -360,7 +382,7 @@ async function authorizeExport(){try{await research('schema');return true;}catch
 $('exportJson').addEventListener('click',async()=>{if(alienCloudMode&&(!accessToken||!await authorizeExport()||!accessToken||!loaded))return;download('study2-'+viewSource+'.json',JSON.stringify({exported_at:new Date().toISOString(),scope:viewSource,filters:{group:$('groupFilter').value,status:$('statusFilter').value,source:$('sourceFilter').value},records:filtered()},null,2),'application/json');});
 $('exportCsv').addEventListener('click',async()=>{
   if(alienCloudMode&&(!accessToken||!await authorizeExport()||!accessToken||!loaded))return;
-  const flat=filtered().map(r=>flatten({source:r.source,pid:r.pid,group_name:r.group_name,entry_mode:r.entry_mode,status:r.status,current_step:r.current_step,created_at:r.created_at,updated_at:r.updated_at,completed_at:r.completed_at,data:r.data}));
+  const flat=filtered().map(r=>flatten({source:r.source,pid:r.pid,group_name:r.group_name,entry_mode:r.entry_mode,status:r.status,current_step:r.current_step,created_at:r.created_at,updated_at:r.updated_at,completed_at:r.completed_at,...consultationFields(r.data),data:r.data}));
   const keys=[...new Set(flat.flatMap(r=>Object.keys(r)))];
   download('study2-'+viewSource+'.csv','\uFEFF'+[keys.map(csvCell).join(','),...flat.map(r=>keys.map(k=>csvCell(r[k])).join(','))].join('\r\n'),'text/csv;charset=utf-8');
 });
@@ -387,7 +409,7 @@ $('importFile').addEventListener('change',async e=>{
   finally {e.target.value='';}
 });
 function dictionary() {
-  if(alienCloudMode){const p=document.createElement('p');p.textContent='每条记录关联参与编号、A/B组、入口方式、服务器登记/保存时间、当前环节、10轮实际投喂、完整对话、独立测试和各量表原始作答。responses为已提交回答，draft为尚未提交选择。心理所有权评价对象为全部10轮实际食谱；不计算未确定的总分或反向分。JSON保留完整记录；CSV展开作答字段，并保留完整记录数组。服务器校验逐轮投喂结果；独立测试score是原页面计算值。旧浏览器补传会标记existing_browser，不伪造此前云端收件时间。';$('dictionary').appendChild(p);return;}
+  if(alienCloudMode){const p=document.createElement('p');p.textContent='每条记录关联参与编号、A/B组、入口方式、服务器登记/保存时间、当前环节、10轮实际投喂、完整对话、独立测试和各量表原始作答。新版任务体验按第4–10轮是否主动跳过咨询分题，未获回复单列，最多两项，不计分。responses为已提交回答，draft为尚未提交选择。心理所有权评价对象为全部10轮实际食谱；不计算未确定的总分或反向分。JSON保留完整记录；CSV展开作答字段，并保留完整记录数组。服务器校验逐轮投喂结果；独立测试score是原页面计算值。旧浏览器补传会标记existing_browser，不伪造此前云端收件时间。';$('dictionary').appendChild(p);return;}
   const fields=[['pid / group_name / entry_mode','匿名参与编号、组别、随机或固定分配'],['status / current_step / created_at / updated_at / completed_at','同意参与后建档、阶段、服务端开始/保存/完成时间'],['essay / chatHistory','任务形成的报告与 AI 对话原始记录'],['duration / timestamp / step_times','总时长（秒）、最终提交时间、浏览器阶段进入时间（未经服务器验证）'],['offline_test_responses / offline_test_score','10题原始选项与服务端计算正确数（0–10）；未完成时不计分'],['self_estimate','原有四档自估正确数'],['is_test / test_label','本人试跑标记；这类记录用于程序验收，不能混入正式样本'],['schema_version','study2-report-v2；历史记录可能缺失']];
   const table=document.createElement('table');
   for(const [key,desc]of fields){const tr=document.createElement('tr');for(const value of [key,desc]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}table.appendChild(tr);}$('dictionary').appendChild(table);
@@ -406,7 +428,7 @@ jsonFetch((alienCloudMode?APP_CONFIG.ALIEN_DATA_API_BASE:APP_CONFIG.RESEARCH_API
 let alienRefreshBusy=false;const alienRefreshTimer=alienCloudMode?setInterval(async()=>{if(!accessToken||viewSource!=='cloud'||document.visibilityState==='hidden'||alienRefreshBusy||$('profile').open||$('refresh').disabled)return;alienRefreshBusy=true;try{await loadCloud();}catch(e){$('authMessage').textContent=e.message;}finally{alienRefreshBusy=false;}},20000):null;
 window.addEventListener('pagehide',()=>{if(alienRefreshTimer)clearInterval(alienRefreshTimer);});
 
-const reviewSteps=[['home','首页'],['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['feedback','投喂结果'],['test_prediction','独立测试：食谱预测'],['test_relevance','独立测试：植物判断'],['test_rule','独立测试：规律判断'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感'],['done','结束页']];
+const reviewSteps=[['home','首页'],['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['feedback','投喂结果'],['test_prediction','独立测试：食谱预测'],['test_relevance','独立测试：植物判断'],['test_rule','独立测试：规律判断'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感'],['consultation_some','任务体验 · 部分轮次未咨询'],['consultation_all','任务体验 · 每轮均咨询'],['done','结束页']];
 for(const [id,label]of reviewSteps){const option=document.createElement('option');option.value=id;option.textContent=label;$('reviewStage').append(option);}
 function reviewEnabled(yes){$('reviewA').disabled=!yes;$('reviewB').disabled=!yes;}
 function closeReview(){const frame=$('reviewFrame');if(!frame)return;frame.hidden=true;frame.removeAttribute('src');$('reviewNavigation').hidden=true;$('reviewClose').hidden=true;$('reviewExamples').hidden=true;$('reviewMessage').textContent='审阅已关闭，审阅操作未保存为被试数据。';}
