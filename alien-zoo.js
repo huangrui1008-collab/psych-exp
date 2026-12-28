@@ -6,7 +6,7 @@ let reviewAccess=null,reviewBootNonce=crypto.randomUUID(),reviewAuthorizationBus
 const isManaging=!reviewRequested&&entryParams.get('manage')==='1';
 const MIN_AI_ROUNDS=3;
 const PREVIEW=!!APP_CONFIG.STAGE_GOALS,study=globalThis.AlienStudy;
-if(!study&&document.querySelector('script[src*="consultation.js"]')){
+if(!study?.student&&document.querySelector('script[src*="consultation.js"]')){
  document.getElementById('app').textContent='页面资源加载不完整，请刷新后再试。';
  throw Error('Missing study definition');
 }
@@ -17,7 +17,7 @@ const SELF_ESTIMATE_OPTIONS=['0-2题','3-5题','6-8题','9-10题'], SELF_ESTIMAT
 const FLOW_STEPS=[['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['independent_test','独立测试'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感']].map(([id,label])=>({id,label,placeholder:false}));
 function enterFlow(id){s.flow_current=id;s.stage=id==='feeding_game'?'play':id==='independent_test'?'test':id;const step=s.flow_steps[id];if(id==='consultation'){
  const usage=surveyUsage();
- if(usage){step.branch=usage.branch;step.usage=usage;step.source_version=study.release;}
+ if(usage){step.branch=usage.branch;step.usage=usage;step.source_version=PREVIEW?study.release:s.release;}
 }step.placeholder=FLOW_STEPS.find(x=>x.id===id).placeholder;step.entered_at=step.entered_at||new Date().toISOString();step.status=step.placeholder?'placeholder_in_progress':'in_progress';if(id==='feeding_game')s.roundStarted=Date.now();emit('flow_step_entered',{step:id});}
 function advanceFlow(){if(s.flow_current==='consent'&&!hasCurrentConsent()&&!reviewAccess)return;const id=s.flow_current,index=FLOW_STEPS.findIndex(x=>x.id===id),step=s.flow_steps[id];step.exited_at=new Date().toISOString();step.status=step.placeholder?'placeholder_passed':'completed';emit('flow_step_finished',{step:id,status:step.status});if(index===FLOW_STEPS.length-1){s.stage='done';const containsPlaceholders=Object.values(s.flow_steps).some(x=>x.placeholder);s.flow_status=containsPlaceholders?'walkthrough_complete_with_placeholders':'completed';s.flow_completed_at=step.exited_at;emit('flow_walkthrough_complete',{contains_placeholders:containsPlaceholders});}else enterFlow(FLOW_STEPS[index+1].id);render();}
 function renderPlaceholder(){const def=FLOW_STEPS.find(x=>x.id===s.flow_current);app.innerHTML=`<section class="card flow-placeholder"><span class="section-kicker">实验流程</span><h2>${esc(def.label)}</h2><div class="notice"><b>内容待定 · 当前为占位页</b><p>${def.id==='consent'?'知情同意正文尚未配置。继续仅用于核对流程，不代表已经取得正式知情同意。':'本环节的题目、选项与计分方式尚未定稿，本页不添加临时条目。'}</p><p>本页只记录流程经过及时间，不记录作答，也不生成量表分数。</p></div><div class="buttons"><button data-do="flow-next">继续${def.id==='consent'?'（仅核对流程）':''}</button><button class="ghost" data-do="exit">退出流程</button></div></section>`;}
@@ -57,7 +57,7 @@ const defaults={difficulty:'advanced',aiMode:'real',apiBase:APP_CONFIG.API_BASE,
 const app=document.getElementById('app');
 const quantityWheelBindings=new WeakMap(),QUANTITY_WHEEL_ROW=44;
 let settings=loadSettings(),s=loadSession(),pending=false,ticker=null,gameAccess=null;
-if(s&&!PREVIEW&&s.release!==study?.release)STAGES=null;
+if(s&&!PREVIEW&&!study?.hasConsultation(s.release))STAGES=null;
 if(study&&STAGES&&(!s||s.flow_steps?.consultation))FLOW_STEPS.push({id:'consultation',label:'任务体验',placeholder:false});
 const ANIMAL_MOTION_MS=1800;
 let animalMotion=null,animalObserver=null,animalTimer=null,animalFrame=null;
@@ -105,7 +105,7 @@ function home(){showParticipantSession();
 function exitOrigin(){if(s?.stage!=='exited')return null;const from=s.exit_info?.from||[...(s.events||[])].reverse().find(e=>e.type==='session_exited'&&e.from&&e.from!=='exited')?.from;return ['play','feedback','test','done','final_recipe_selection','final_recipe_display',...FLOW_STEPS.map(x=>x.id)].includes(from)?from:null;}
 function locked(reason){if(s?.consent?.decision==='declined'){app.innerHTML='<section class="card lock"><h2>您未同意参与</h2><p>本次任务已停止，您可以关闭页面。</p><button type="button" class="ghost" data-do="recover-exit">返回知情同意</button></section>';return;}const recoverable=!!exitOrigin();app.innerHTML=`<section class="card lock"><h2>本次任务已结束</h2><p>${esc(reason)}</p>${recoverable?'<p>如果是误操作，可继续原任务，已保存的内容会保留。如果决定退出，直接关闭页面即可。</p><button data-do="recover-exit">误退出，继续原任务</button>':''}${isManaging?'<a href="researcher.html">返回研究者工作台</a><button class="secondary" data-do="reset">重置本机记录</button>':''}</section>`;}
 function recoverExit(){const from=exitOrigin();if(!from)return;if(pending){showToast('上一条AI请求正在结束，请稍后再继续。');return}const exitEvent=[...(s.events||[])].reverse().find(e=>e.type==='session_exited');const resumedAt=new Date().toISOString();s.interruptions=s.interruptions||[];s.interruptions.push({from,exited_at:s.exit_info?.at||exitEvent?.time||null,resumed_at:resumedAt,kind:'participant_resumed_after_exit'});s.stage=from;s.flow_status=from==='done'?'walkthrough_complete_with_placeholders':'in_progress';if(s.flow_steps?.[s.flow_current]&&from!=='done'){s.flow_steps[s.flow_current].status=s.flow_steps[s.flow_current].placeholder?'placeholder_in_progress':'in_progress';s.flow_steps[s.flow_current].exited_at=null;}for(const m of s.chatHistory||[])if(m.status==='pending')m.status='failed';emit('session_resumed_after_exit',{restored_stage:from,exited_at:s.exit_info?.at||exitEvent?.time||null});s.exit_info=null;render();}
-function makeSession(mode){return {version:VERSION,kind:'alien-zoo',release:PREVIEW?'stage-v3-preview':study?.release||'2026.12.20',is_test:!!reviewRequested||!window.AlienCloud||isManaging,entry_mode:entryGroup?'fixed':'random',id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),mode,createdAt:new Date().toISOString(),stage:'play',difficulty:settings.difficulty,aiMode:settings.aiMode,apiBase:settings.apiBase,timed:settings.timed,pack:START,lastDelta:null,rounds:[],history:[],events:[],draft:[0,0,0,0,0],...(mode==='augmentation'?{recipeSelection:{version:'b-selection-context-v1',selected:[false,false,false,false,false]}}:{}),goal:null,ai:null,aiSeen:false,aiAcknowledged:false,chatHistory:[],chatDraft:'',chatError:'',adoptedMessageId:null,roundStarted:Date.now(),tests:null}}
+function makeSession(mode){return {version:VERSION,kind:'alien-zoo',release:PREVIEW?'stage-v4-preview':study?.release||'2026.12.20',is_test:!!reviewRequested||!window.AlienCloud||isManaging,entry_mode:entryGroup?'fixed':'random',id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),mode,createdAt:new Date().toISOString(),stage:'play',difficulty:settings.difficulty,aiMode:settings.aiMode,apiBase:settings.apiBase,timed:settings.timed,pack:START,lastDelta:null,rounds:[],history:[],events:[],draft:[0,0,0,0,0],...(mode==='augmentation'?{recipeSelection:{version:'b-selection-context-v1',selected:[false,false,false,false,false]}}:{}),goal:null,ai:null,aiSeen:false,aiAcknowledged:false,chatHistory:[],chatDraft:'',chatError:'',adoptedMessageId:null,roundStarted:Date.now(),tests:null}}
 async function start(){if(reviewRequested&&!reviewAccess)return;if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem('az-v06-assigned-mode',assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;if(reviewAccess){s.entry_mode='review';s.review_only=true;s.test_label='researcher-review';}s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
 function startRound(){s.draft=[0,0,0,0,0];if(s.mode==='augmentation')s.recipeSelection={version:'b-selection-context-v1',selected:[false,false,false,false,false]};s.goal=null;s.ai=null;s.aiSeen=false;s.aiAcknowledged=false;s.roundStarted=Date.now();s.stage='play';s.chatError='';s.adoptedMessageId=null;s.selfDecideRound=null;emit('round_open');render()}
 function rowPopulationChange(row){return row&&Number.isFinite(row.before)&&Number.isFinite(row.after)?row.after-row.before:row?.delta??null;}
@@ -383,12 +383,18 @@ function renderConsultation(){
  const step=s.flow_steps.consultation,usage=surveyUsage();
  if(!usage)return locked('投喂记录不完整，请保留此页面并联系研究者。');
  const {branch}=usage,question=study.questions[branch];
+ const askStudent=s.release===study.release||s.release==='stage-v4-preview';
  const draft=step.branch===branch&&study.valid(branch,step.draft,true)?step.draft:{choices:[],other:''};
  app.innerHTML='<section class="card"><span class="section-kicker">任务体验</span>'+
  '<form id="consultationForm"><fieldset><legend>'+esc(question.title)+'</legend>'+
  Object.entries(question.options).map(([code,text])=>'<label class="reason"><input type="checkbox" name="reason" value="'+code+'"'+(draft.choices.includes(code)?' checked':'')+'>'+esc(text)+'</label>').join('')+
  '<textarea name="other" rows="2" maxlength="200" aria-label="其他原因（选填）" placeholder="请补充说明（选填）" hidden>'+esc(draft.other)+'</textarea></fieldset>'+
- '<div role="status" id="reasonStatus"></div><div class="buttons"><button type="submit">提交并完成</button><button type="button" class="ghost" data-do="exit">退出流程</button></div></form></section>';
+ '<div role="status" id="reasonStatus"></div>'+
+ (askStudent?'<fieldset class="student-status"><legend>'+esc(study.student.title)+'</legend>'+
+ '<p class="muted" id="studentHint">'+esc(study.student.hint)+'</p><div class="student-options">'+
+ Object.entries(study.student.options).map(([code,text])=>'<label><input type="radio" name="student_status" aria-describedby="studentHint" required value="'+code+'"'+(draft.student_status===code?' checked':'')+'>'+esc(text)+'</label>').join('')+
+ '</div></fieldset>':'')+
+ '<div class="buttons"><button type="submit">提交并完成</button><button type="button" class="ghost" data-do="exit">退出流程</button></div></form></section>';
  const form=document.getElementById('consultationForm'),other=form.elements.namedItem('other'),status=document.getElementById('reasonStatus');
  const boxes=[...form.querySelectorAll('input[name="reason"]')];
  function sync(save){
@@ -398,6 +404,7 @@ function renderConsultation(){
   other.hidden=!choices.includes('other');
   if(other.hidden)other.value='';
   const answer={choices,other:other.value};
+  if(askStudent)answer.student_status=form.elements.namedItem('student_status').value||null;
   if(save&&study.valid(branch,answer,true)){step.draft=answer;persist();}
   return answer;
  }
@@ -408,6 +415,7 @@ function renderConsultation(){
   e.preventDefault();
   const answer=sync(false);
   if(!study.valid(branch,answer)){status.textContent='请选择一至两项。';return;}
+  if(askStudent&&!study.validStudent(answer.student_status)){form.reportValidity();return;}
   if(s.stage!=='consultation')return;
   step.responses=answer;delete step.draft;step.submitted_at=new Date().toISOString();
   emit('consultation_submitted',{branch,choices:answer.choices});
@@ -436,7 +444,7 @@ async function sendChat(){
   const token=await accessForGame(session);
   let messages=session.chatHistory.filter(m=>m.status!=='failed').map(m=>({role:m.role,content:m.role==='assistant'?JSON.stringify({text:m.content.slice(0,2100),...(session.mode==='delegation'&&m.recipe?{recipe:m.recipe}:{})}).slice(0,2400):STAGES&&m.id!==turn.id?'[第'+m.round+'轮，提问时暂选 '+(m.recipeAtQuestion||[]).map(v=>v??'未选').join('/')+'] '+m.content:m.content})).slice(-21);
   while(messages.length>1&&messages.reduce((n,m)=>n+m.content.length,0)>13000)messages.shift();
-  const r=await fetch(APP_CONFIG.API_BASE+'/game/chat',{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY,'X-Game-Token':token,...archive},body:JSON.stringify({...(!PREVIEW&&STAGES?{study_release:study.release}:{}),...(archive?{turn_id:turn.id}:{}),session_id:session.id,mode:session.mode,round,difficulty:session.difficulty,recipe:session.mode==='augmentation'?requestRecipe:requestedDraft,...(session.mode==='augmentation'&&selection?{selection}:{}),history:session.rounds.map(x=>({id:x.id,x:x.x,delta:rowPopulationChange(x)})),messages}),signal:AbortSignal.timeout(55000)});
+  const r=await fetch(APP_CONFIG.API_BASE+'/game/chat',{method:'POST',headers:{'Content-Type':'application/json',apikey:APP_CONFIG.SUPABASE_KEY,'X-Game-Token':token,...archive},body:JSON.stringify({...(!PREVIEW&&STAGES?{study_release:study.coachRelease}:{}),...(archive?{turn_id:turn.id}:{}),session_id:session.id,mode:session.mode,round,difficulty:session.difficulty,recipe:session.mode==='augmentation'?requestRecipe:requestedDraft,...(session.mode==='augmentation'&&selection?{selection}:{}),history:session.rounds.map(x=>({id:x.id,x:x.x,delta:rowPopulationChange(x)})),messages}),signal:AbortSignal.timeout(55000)});
   const body=await r.json();if(PREVIEW){turn.automaticRetries=body.retry_count||0;turn.coachVersion=body.coach_version||null;}if(!r.ok){if(r.status===401)gameAccess=null;throw Error(body.error||'AI暂时无法回复，请重试。')}
   if((session.mode==='delegation'&&body.recipe!=null&&(!Array.isArray(body.recipe)||body.recipe.length!==5||body.recipe.some(n=>!Number.isInteger(n)||n<0||n>6)))||typeof body.text!=='string'||!body.text.trim()||body.source!=='real')throw Error('AI回复未成功，请重试。');
   if(s!==session)return;if(s.stage!=='play'||s.rounds.length+1!==round){turn.status='failed';emit('real_ai_failed',{message_id:turn.id,error:'页面已离开，回复未展示'});return;}

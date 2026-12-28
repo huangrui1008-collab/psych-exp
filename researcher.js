@@ -51,9 +51,10 @@ function audit(r){
  if(req.some(e=>!turns.some(m=>m.id===e.key&&m.content===e.payload.text))||resp.some(e=>!replies.some(m=>m.requestId===e.key&&m.content===e.payload.text))||d.release&&done&&(resp.length!==replies.length||req.length!==turns.length))reasons.push('服务器对话与页面记录不一致');
  if(done){
   if(feeds.length!==10||Object.keys(d.tests?.answers||{}).length!==10)reasons.push('投喂或独立测试不完整');
-  if(globalThis.AlienStudy&&d.release===globalThis.AlienStudy.release){
+  if(globalThis.AlienStudy?.hasConsultation(d.release)){
    const step=d.flow_steps?.consultation,usage=globalThis.AlienStudy.usage(feeds);
    if(!usage||usage.branch!==step?.branch||!globalThis.AlienStudy.valid(usage.branch,step.responses))reasons.push('任务体验缺少作答或分支不符');
+   if(d.release===globalThis.AlienStudy.release&&!globalThis.AlienStudy.validStudent(step?.responses?.student_status))reasons.push('缺少在读身份');
   }
   if(!d.consent?.obtained)reasons.push('未记录同意');
   for(const [stage,n]of Object.entries({ai_literacy:7,manipulation_check:12,agency:13,visual_difference:5,psychological_ownership:3,learning_gain:5,self_assessment:1})){
@@ -70,7 +71,8 @@ function consultationFields(d){
  const step=d?.flow_steps?.consultation,study=globalThis.AlienStudy;
  if(!step||!study)return {};
  const usage=study.usage(d.rounds),q=study.questions[step.branch],a=step.responses;
- return {consultation_branch:step.branch||'',consultation_question:q?.title||'',
+ const student=study.validStudent(a?.student_status)?a.student_status:'';
+ return {student_status:student,student_status_label:study.student.options[student]||'',consultation_branch:step.branch||'',consultation_question:q?.title||'',
   r4_10_consulted:usage?.consulted.join('、'),r4_10_unanswered:usage?.unanswered.join('、'),r4_10_skipped:usage?.skipped.join('、'),
   consultation_codes:a?.choices?.join('|')||'',consultation_reasons:a?.choices?.map(c=>q?.options[c]||c).join('、')||'',consultation_other:a?.other||''};
 }
@@ -80,8 +82,9 @@ function answers(r){
   const cfg=typeof STUDY2_SCALES==='undefined'?null:step==='visual_difference'?STUDY2_SCALES.graphics:STUDY2_SCALES.scales[step];
   for(const [state,values] of [['已提交',info.responses],['草稿',info.responses?null:info.draft]]){
    if(step==='consultation'){
-    const q=globalThis.AlienStudy?.questions[info.branch];
+    const study=globalThis.AlienStudy,q=study?.questions[info.branch];
     if(values?.choices?.length)rows.push({step,stage:alienPhases[step],item:info.branch,question:q?.title||'任务体验',value:values.choices.join('|'),label:values.choices.map(c=>q?.options[c]||c).join('、')+(values.other?'（'+values.other+'）':''),state});
+    if(study?.validStudent(values?.student_status))rows.push({step,stage:alienPhases[step],item:'student_status',question:study.student.title,value:values.student_status,label:study.student.options[values.student_status],state});
     continue;
    }
    for(const [item,value] of Object.entries(values||{})){
@@ -134,6 +137,7 @@ function inspect(r){
    line('独立测试　'+(score?'食谱 '+score.prediction+'/4　植物 '+score.relevance+'/5　规律 '+score.rule+'/1':'尚未完成')+'　自评 '+(d.self_estimate||'未记录'));
    if(d.flow_steps?.consultation){
     const c=consultationFields(d);
+    line('在读大学生　'+(c.student_status_label||(d.release===globalThis.AlienStudy?.release?'未提交':'旧版未采集')));
     line('第4–10轮　已获回复 '+(c.r4_10_consulted||'—')+'　未获回复 '+(c.r4_10_unanswered||'—')+'　未咨询 '+(c.r4_10_skipped||'—'));
     if(c.consultation_question)line('任务体验　'+c.consultation_question+'\n'+(c.consultation_reasons||'未提交')+(c.consultation_other?'（'+c.consultation_other+'）':''));
    }
@@ -198,7 +202,7 @@ function exportTables(rows,scope){
   for(const e of a.archive)tables.evidence.push({...ids,kind:e.kind,key:e.key,received_at:e.received_at,payload:e.payload});
  }
  const files={'records.json':JSON.stringify({scope,exported_at:new Date().toISOString(),records:rows.map(({record,...rest})=>rest)},null,2),
- '说明.txt':'以 pid 关联全部表。participants 参与记录，messages 对话，rounds 每轮建议及实际份数，answers 作答和未完成草稿，events 操作及原始轮次，stages 环节时间，evidence 独立备份。records.json 为完整记录。旧版缺项不补填。服务器回复不代表已阅读。qa 为部署验收，旧版 is_test 不能单独作为排除依据。请妥善保管原始数据。'};
+ '说明.txt':'以 pid 关联全部表。participants 参与记录，messages 对话，rounds 每轮建议及实际份数，answers 作答和未完成草稿，events 操作及原始轮次，stages 环节时间，evidence 独立备份。records.json 为完整记录。student_status 为在读大学生身份，yes 表示是，no 表示否，空值表示未采集或未提交。旧版缺项不补填。服务器回复不代表已阅读。qa 为部署验收，旧版 is_test 不能单独作为排除依据。请妥善保管原始数据。'};
  for(const [name,table] of Object.entries(tables)){
   const columns=table.length?[...new Set(table.flatMap(row=>Object.keys(row)))]:['pid','group','version','qa'];
   files[name+'.csv']='\uFEFF'+[columns.map(csvCell).join(','),...table.map(row=>columns.map(c=>csvCell(row[c])).join(','))].join('\r\n');
@@ -409,7 +413,7 @@ $('importFile').addEventListener('change',async e=>{
   finally {e.target.value='';}
 });
 function dictionary() {
-  if(alienCloudMode){const p=document.createElement('p');p.textContent='每条记录关联参与编号、A/B组、入口方式、服务器登记/保存时间、当前环节、10轮实际投喂、完整对话、独立测试和各量表原始作答。新版任务体验按第4–10轮是否主动跳过咨询分题，未获回复单列，最多两项，不计分。responses为已提交回答，draft为尚未提交选择。心理所有权评价对象为全部10轮实际食谱；不计算未确定的总分或反向分。JSON保留完整记录；CSV展开作答字段，并保留完整记录数组。服务器校验逐轮投喂结果；独立测试score是原页面计算值。旧浏览器补传会标记existing_browser，不伪造此前云端收件时间。';$('dictionary').appendChild(p);return;}
+  if(alienCloudMode){const p=document.createElement('p');p.textContent='每条记录关联参与编号、A/B组、入口方式、服务器登记/保存时间、当前环节、10轮实际投喂、完整对话、独立测试和各量表原始作答。新版任务体验按第4–10轮是否主动跳过咨询分题，未获回复单列，最多两项，不计分。student_status 记录在读身份，yes 为是，no 为否，空值表示未采集或未提交。responses为已提交回答，draft为尚未提交选择。心理所有权评价对象为全部10轮实际食谱；不计算未确定的总分或反向分。JSON保留完整记录；CSV展开作答字段，并保留完整记录数组。服务器校验逐轮投喂结果；独立测试score是原页面计算值。旧浏览器补传会标记existing_browser，不伪造此前云端收件时间。';$('dictionary').appendChild(p);return;}
   const fields=[['pid / group_name / entry_mode','匿名参与编号、组别、随机或固定分配'],['status / current_step / created_at / updated_at / completed_at','同意参与后建档、阶段、服务端开始/保存/完成时间'],['essay / chatHistory','任务形成的报告与 AI 对话原始记录'],['duration / timestamp / step_times','总时长（秒）、最终提交时间、浏览器阶段进入时间（未经服务器验证）'],['offline_test_responses / offline_test_score','10题原始选项与服务端计算正确数（0–10）；未完成时不计分'],['self_estimate','原有四档自估正确数'],['is_test / test_label','本人试跑标记；这类记录用于程序验收，不能混入正式样本'],['schema_version','study2-report-v2；历史记录可能缺失']];
   const table=document.createElement('table');
   for(const [key,desc]of fields){const tr=document.createElement('tr');for(const value of [key,desc]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td);}table.appendChild(tr);}$('dictionary').appendChild(table);

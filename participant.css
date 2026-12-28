@@ -295,3 +295,9 @@ main{max-width:1000px;margin:30px auto 36px}
 #consultationForm textarea{width:100%;margin-top:10px}
 #consultationForm [hidden]{display:none}
 #reasonStatus{margin-top:10px;color:#415c51}
+#consultationForm .student-status{margin-top:24px}
+#consultationForm .student-status legend{margin-bottom:4px}
+#studentHint{margin:0 0 10px;line-height:1.6}
+.student-options{display:flex;gap:12px}
+.student-options label{display:flex;align-items:center;gap:10px;padding:10px 16px;flex:1;max-width:180px;min-height:46px;cursor:pointer;border:1px solid #c8dacf;border-radius:10px}
+.student-options label:has(input:checked){background:#edf6ef;border-color:#216b56}

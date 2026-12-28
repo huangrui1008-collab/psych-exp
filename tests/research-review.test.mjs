@@ -53,7 +53,8 @@ test('researcher can jump to either consultation question in both groups without
     await f.jump(stage);
     assert.equal(f.messages.at(-1).stage,stage);
     if(stage.startsWith('consultation_')){
-     assert.equal(f.b.document.querySelectorAll('#consultationForm input').length,7);
+     assert.equal(f.b.document.querySelectorAll('#consultationForm input[type=checkbox]').length,7);
+     assert.equal(f.b.document.querySelectorAll('input[name=student_status]').length,2);
      assert.match(f.b.document.querySelector('legend').textContent,stage.endsWith('all')?/每轮喂养/:/部分轮次/);
     }
    }

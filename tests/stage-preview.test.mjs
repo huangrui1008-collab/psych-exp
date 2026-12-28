@@ -144,7 +144,7 @@ for(const g of ['A','B'])test('isolated preview '+g+' from consent to final ques
   for(let i=0;i<10&&rec().stage!=='done';i++){
    if(doc.getElementById('studyForm'))fillStudyForm(b);
    else if(rec().stage==='consultation'){
-    const f=doc.getElementById('consultationForm'),boxes=[...f.querySelectorAll('input')];
+    const f=doc.getElementById('consultationForm'),boxes=[...f.querySelectorAll('input[type=checkbox]')];
     assert.equal(rec().flow_steps.consultation.branch,g==='A'?'all':'some');
     assert.equal(boxes.length,7);
     f.querySelector('button').click();assert.equal(rec().stage,'consultation');
@@ -153,6 +153,9 @@ for(const g of ['A','B'])test('isolated preview '+g+' from consent to final ques
     const other=f.querySelector('textarea');assert.ok(!other.hidden);
     other.value='测试';other.dispatchEvent(new w.Event('input'));
     assert.equal(rec().flow_steps.consultation.draft.other,'测试');
+    f.querySelector('button').click();
+    assert.equal(rec().stage,'consultation');
+    f.querySelector('[value="'+(g==='A'?'no':'yes')+'"]').click();
     f.querySelector('button').click();
     assert.equal(rec().flow_steps.consultation.responses.choices.length,2);
    }
@@ -240,7 +243,7 @@ for(const g of ['A','B'])for(const mobile of [false,true])test('three distinct c
  };
  const confirm=()=>doc.getElementById('aiAck').click();
  click(b,'start');click(b,'consent-agree');fillStudyForm(b);
- assert.equal(read().release,'stage-v3-preview');
+ assert.equal(read().release,'stage-v4-preview');
  fail=true;await ask('我想知道计算公式');fail=false;
  assert.equal(self(),null);assert.equal(doc.getElementById('aiAck'),null);
  for(let n=1;n<=3;n++){

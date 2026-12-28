@@ -1,6 +1,6 @@
 import './consultation.js';
 const survey=globalThis.AlienStudy;
-const liveRelease=value=>value==='2026.12.20'||value===survey.release;
+const liveRelease=value=>value==='2026.12.20'||survey.hasConsultation(value);
 import {STUDY2_CONSENT,STUDY2_CONSENT_MATERIALS} from '../_shared/consent-material.mjs';
 import {STUDY2_SCALES} from '../_shared/alien-scales.mjs';
 import {recipeOutcome} from '../experiment-api/game-plans.mjs';
@@ -54,12 +54,12 @@ export function verifyFinal(record){
  for(const [i,row] of record.rounds.entries()){
    const n=i+1;
    if(!sameJSON(feeds[i].row,row))bad();
-   if(record.release===survey.release&&(row.aiRequested!==chat.some(m=>m.role==='user'&&m.round===n)||row.aiConsulted!==chat.some(m=>m.role==='assistant'&&m.round===n)))bad();
+   if(survey.hasConsultation(record.release)&&(row.aiRequested!==chat.some(m=>m.role==='user'&&m.round===n)||row.aiConsulted!==chat.some(m=>m.role==='assistant'&&m.round===n)))bad();
    if(row.aiConsulted){
      consultations++;
      if(!row.aiAcknowledged||!chat.some(m=>m.round===n&&m.role==='assistant'&&m.content===row.aiText)||
         !events.some(e=>e.round===n&&e.type==='ai_acknowledged'&&e.yes))bad();
-   }else if((record.mode!=='augmentation'&&record.release!==survey.release)||consultations<3||!row.selfDecidedWithoutReply||
+   }else if((record.mode!=='augmentation'&&!survey.hasConsultation(record.release))||consultations<3||!row.selfDecidedWithoutReply||
       !events.some(e=>e.round===n&&e.type==='round_self_decision_selected'))bad();
    if(row.adoptedMessageId&&byId.get(row.adoptedMessageId)?.round!==n)bad();
  }
@@ -68,7 +68,7 @@ export function verifyFinal(record){
 export function validateSnapshot(record,row,receivedAt=new Date().toISOString()){
  if(record?.review_only===true||record?.test_label==='researcher-review')fail(400,'研究者审阅不能保存为被试数据');
  if(!record||record.kind!=='alien-zoo'||record.version!=='0.6.0'||record.flow_version!=='alien-zoo-flow-v1'||record.id!==row.pid||record.mode!==(row.group_name==='A'?'delegation':'augmentation')||record.entry_mode!==row.entry_mode)fail(400,'参与记录与本次分组不匹配');
- const current=record.release===survey.release;
+ const current=survey.hasConsultation(record.release);
  if(!(visibleStages.includes(record.stage)||current&&record.stage==='consultation')||!(stages.includes(record.flow_current)||current&&record.flow_current==='consultation')||!['basic','advanced'].includes(record.difficulty)||!Array.isArray(record.rounds)||record.rounds.length>10||!Array.isArray(record.chatHistory)||!Array.isArray(record.events))fail(400,'游戏记录格式无效');
  let count=20;
  for(const [i,r]of record.rounds.entries()){
@@ -92,8 +92,12 @@ export function validateSnapshot(record,row,receivedAt=new Date().toISOString())
   if(!step)fail(400,'缺少任务体验环节');
   if(record.flow_current==='consultation'||record.stage==='consultation'||record.stage==='done'||step.branch||step.draft||step.responses){
    const usage=survey.usage(record.rounds);
-   if(!usage||step.source_version!==survey.release||step.branch!==usage.branch||!sameJSON(step.usage,usage))fail(400,'任务体验与咨询记录不一致');
+   if(!usage||step.source_version!==record.release||step.branch!==usage.branch||!sameJSON(step.usage,usage))fail(400,'任务体验与咨询记录不一致');
    if(step.draft!=null&&!survey.valid(usage.branch,step.draft,true)||step.responses!=null&&!survey.valid(usage.branch,step.responses))fail(400,'任务体验选项无效');
+   if(record.release===survey.release){
+    if(step.draft?.student_status!=null&&!survey.validStudent(step.draft.student_status))fail(400,'在读身份选项无效');
+    if(step.responses!=null&&!survey.validStudent(step.responses.student_status))fail(400,'请选择是否为在读大学生');
+   }
    if(record.stage==='done'&&(record.flow_current!=='consultation'||step.status!=='completed'||!step.responses))fail(400,'任务体验尚未完成');
   }
  }

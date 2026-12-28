@@ -58,6 +58,11 @@ for(const group of ['A','B'])test('random '+group+' production flow: archive, re
   const branch=group==='A'?'some':'all',q=study.questions[branch],choice=Object.keys(q.options)[0];
   assert.equal(el('#consultationForm legend').textContent,q.title);
   el('#consultationForm input').click();el('[value=other]').click();
+  const student=group==='A'?'yes':'no';
+  assert.equal(el('[name=student_status]:checked'),null);
+  submit('consultationForm');
+  assert.ok(el('#consultationForm'));
+  el('[name=student_status][value="'+student+'"]').click();
   el('textarea').value='补充理由';el('textarea').dispatchEvent(new b.w.Event('input'));
   const row=()=>[...f.rows.values()][0];
   await settle(()=>row().record?.flow_steps?.consultation?.draft?.other||errors.length);
@@ -65,7 +70,8 @@ for(const group of ['A','B'])test('random '+group+' production flow: archive, re
   await settle(()=>el("#cloudSaveStatus").textContent.includes("已自动保存到云端"));
   const local=Object.fromEntries(Object.entries(b.w.localStorage));b.close();b=open(local);
   assert.equal(el('textarea').value,'补充理由');
-  assert.equal(b.document.querySelectorAll('#consultationForm input:checked').length,2);
+  assert.equal(b.document.querySelectorAll('#consultationForm input[type=checkbox]:checked').length,2);
+  assert.equal(el('[name=student_status]:checked').value,student);
   submit('consultationForm');
   await settle(()=>row().status==='completed'||errors.length);
   assert.deepEqual(errors,[]);
@@ -73,7 +79,16 @@ for(const group of ['A','B'])test('random '+group+' production flow: archive, re
   const record=row().record;
   assert.equal(record.is_test,false);
   assert.equal(record.flow_steps.consultation.branch,branch);
-  assert.deepEqual(record.flow_steps.consultation.responses,{choices:[choice,'other'],other:'补充理由'});
+  assert.deepEqual(record.flow_steps.consultation.responses,{choices:[choice,'other'],other:'补充理由',student_status:student});
+  for(const value of [undefined,null,'',false,'other']){
+   const bad=structuredClone(record);
+   bad.flow_steps.consultation.responses.student_status=value;
+   assert.throws(()=>validateSnapshot(bad,row()),/在读大学生/);
+  }
+  const old=structuredClone(record);
+  old.release=old.flow_steps.consultation.source_version='stage-survey-v1';
+  delete old.flow_steps.consultation.responses.student_status;
+  assert.equal(validateSnapshot(old,row()).is_test,false);
   for(const choices of [[],[choice,choice],Object.keys(q.options).slice(0,3),['invalid']]){
    const bad=structuredClone(record);bad.flow_steps.consultation.responses={choices,other:''};
    assert.throws(()=>validateSnapshot(bad,row()),/任务体验/);
@@ -85,11 +100,18 @@ for(const group of ['A','B'])test('random '+group+' production flow: archive, re
   try{
    const r={pid:record.id,group_name:group,data:record,source:'alien',status:'completed',evidence:[]};
    const fields=consolePage.w.consultationFields(record);
+   assert.equal(consolePage.w.consultationFields(old).student_status,'');
+   assert.equal(fields.student_status,student);
+   assert.equal(fields.student_status_label,student==='yes'?'是':'否');
    assert.equal(fields.consultation_question,q.title);
    assert.equal(fields.consultation_reasons,q.options[choice]+'、其他');
    const files=consolePage.w.exportTables([r],'all');
    assert.match(files['participants.csv'],/补充理由/);
    assert.ok(files['answers.csv'].includes(q.title));
+   assert.ok(files['participants.csv'].includes('"student_status"'));
+   assert.ok(files['answers.csv'].includes(study.student.title));
+   assert.ok(files['answers.csv'].includes('"'+student+'"'));
+   assert.ok(!consolePage.w.exportTables([{...r,data:old}],'all')['answers.csv'].includes(study.student.title));
    await new Promise(resolve=>setTimeout(resolve,30));
    assert.deepEqual(consolePage.errors,[]);
   }finally{consolePage.close();}

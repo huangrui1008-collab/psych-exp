@@ -1,6 +1,10 @@
 // One definition for the participant page, the researcher console and cloud validation.
 (()=>{
- const release='stage-survey-v1';
+ const release='stage-survey-v2';
+ const coachRelease='stage-survey-v1'; // Game and AI policy unchanged across the survey update.
+ const hasConsultation=version=>version==='stage-survey-v1'||version===release;
+ const student={title:'您目前是否为在读大学生？',hint:'包括在读专科生、本科生、硕士研究生和博士研究生。',options:{yes:'是',no:'否'}};
+ function validStudent(value){return value==='yes'||value==='no';}
  const phases=[
  {start:1,end:3,name:'自由探索',story:'先观察不同搭配怎样影响星绒兽的数量。'},
  {start:4,end:5,name:'空间调整',min:2,max:3,story:'部分区域正在维护，需要控制增长速度。'},
@@ -33,5 +37,5 @@
     choices.every(c=>typeof c==='string'&&Object.hasOwn(questions[branch].options,c))&&new Set(choices).size===choices.length&&
     typeof other==='string'&&other.length<=200&&(choices.includes('other')||other==='');
  }
- globalThis.AlienStudy={release,phases,questions,usage,valid};
+ globalThis.AlienStudy={release,coachRelease,hasConsultation,student,validStudent,phases,questions,usage,valid};
 })();
