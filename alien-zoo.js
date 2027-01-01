@@ -2,7 +2,7 @@
 'use strict';
 const entryParams=new URLSearchParams(location.search), entryGroup=(entryParams.get('group')||'').toUpperCase(), validEntry=!entryParams.has('group')||['A','B'].includes(entryGroup);
 const reviewRequested=entryParams.get('review')==='1';
-let reviewAccess=null,reviewBootNonce=crypto.randomUUID(),reviewAuthorizationBusy=null,reviewEpoch=0;
+let reviewAccess=null,reviewBootNonce=reviewRequested?crypto.randomUUID():null,reviewAuthorizationBusy=null,reviewEpoch=0;
 const isManaging=!reviewRequested&&entryParams.get('manage')==='1';
 const MIN_AI_ROUNDS=3;
 const PREVIEW=!!APP_CONFIG.STAGE_GOALS,study=globalThis.AlienStudy;
@@ -129,14 +129,14 @@ function makeSession(mode){return {version:VERSION,kind:'alien-zoo',release:PREV
 async function start(){if(reviewRequested&&!reviewAccess)return;if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem(ASSIGNMENT_KEY,assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;if(reviewAccess){s.entry_mode='review';s.review_only=true;s.test_label='researcher-review';}s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
 function startRound(){s.draft=[0,0,0,0,0];if(s.mode==='augmentation')s.recipeSelection={version:'b-selection-context-v1',selected:[false,false,false,false,false]};s.goal=null;s.ai=null;s.aiSeen=false;s.aiAcknowledged=false;s.roundStarted=Date.now();s.stage='play';s.chatError='';s.adoptedMessageId=null;s.selfDecideRound=null;emit('round_open');render()}
 function rowPopulationChange(row){return row&&Number.isFinite(row.before)&&Number.isFinite(row.after)?row.after-row.before:row?.delta??null;}
-function populationChange(){if(reviewAccess&&s?.stage==='feedback'&&!s.rounds.length)return 0;return s?.rounds?.length?rowPopulationChange(s.rounds.at(-1)):s?.lastDelta??null;}
+function populationChange(){if(reviewAccess&&s?.stage==='feedback'&&!s.rounds.length)return 0;return s?.rounds?.length?rowPopulationChange(s.rounds[s.rounds.length-1]):s?.lastDelta??null;}
 function clearAnimalRuntime(){animalObserver?.disconnect();animalObserver=null;if(animalTimer!==null)clearTimeout(animalTimer);animalTimer=null;if(animalFrame!==null)window.cancelAnimationFrame?.(animalFrame);animalFrame=null;}
 function prepareAnimalMotion(row){
  clearAnimalRuntime();animalMotion=null;
  if(row.after===row.before||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
  animalMotion={sessionId:s.id,round:row.id,before:row.before,after:row.after,change:row.after-row.before,status:'waiting',node:null};
 }
-function currentAnimalMotion(){return animalMotion&&s?.stage==='feedback'&&animalMotion.sessionId===s.id&&animalMotion.round===s.rounds.at(-1)?.id&&animalMotion.status==='waiting'?animalMotion:null;}
+function currentAnimalMotion(){return animalMotion&&s?.stage==='feedback'&&animalMotion.sessionId===s.id&&animalMotion.round===s.rounds[s.rounds.length-1]?.id&&animalMotion.status==='waiting'?animalMotion:null;}
 function animalSkin(index){const coat=[1,2].includes(index%4)?'yellow':'green';return `<span class="animal-skin" data-coat="${coat}"><span class="animal-fallback">•ᴗ•</span><img class="animal-image" src="assets/sub/sub-${coat}-icon.png" alt="" width="30" height="30" loading="eager" decoding="async"></span>`;}
 function animalImageEvent(event){const img=event.target;if(!img.matches?.('img.animal-image'))return;const skin=img.parentElement;if(event.type==='load'){img.hidden=false;skin.dataset.ready='true';return;}skin.dataset.ready='false';img.hidden=true;if(img.dataset.retried)return;img.dataset.retried='true';setTimeout(()=>{if(img.isConnected)img.src=img.getAttribute('src').split('?')[0]+'?retry=1';},1000);}
 function newAnimals(n,motion=null){
@@ -235,7 +235,7 @@ function missionFeedback(change){
  return '本轮增长'+comparison+'目标范围。'+(n===p.end?'本阶段已结束，可以继续投喂。':'下一轮还可以再试一次。');
 }
 function roundMetrics(round,row){
- const phase=phaseAt(round),d=rowPopulationChange(row),prev=s.rounds.at(-1);
+ const phase=phaseAt(round),d=rowPopulationChange(row),prev=s.rounds[s.rounds.length-1];
  const turns=s.chatHistory.filter(m=>m.round===round&&m.role==='user');
  const first=turns[0],reply=s.chatHistory.find(m=>m.round===round&&m.role==='assistant');
  const base=reply&&s.events.find(e=>e.message_id===reply.requestId&&e.type==='ai_requested')?.recipe;
@@ -319,7 +319,7 @@ document.addEventListener('keydown',event=>{
  if(event.key!=='Tab')return;
  const surface=document.getElementById('aiChatSheet');
  const controls=[...surface.querySelectorAll('button:not(:disabled),textarea:not(:disabled),input:not(:disabled),a[href]')].filter(node=>node.tabIndex>=0&&!node.hidden&&!node.closest('[hidden]'));
- const first=controls[0],last=controls.at(-1);if(!first)return;
+ const first=controls[0],last=controls[controls.length-1];if(!first)return;
  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus({preventScroll:true});}
  else if(!event.shiftKey&&document.activeElement===last||!surface.contains(document.activeElement)){event.preventDefault();first.focus({preventScroll:true});}
 });
@@ -361,7 +361,7 @@ function studyConfig(){return s.stage==='visual_difference'?STUDY2_SCALES.graphi
 function scaleLabel(label){return esc(label).replace(/^(非常|有点|强烈|完全)(不同意|同意)$/,'$1<wbr>$2');}
 function questionnaireScaleGuide(cfg){return `<div class="study-scale-head" aria-hidden="true"><span></span><div class="study-scale-head-options" style="--option-count:${cfg.options.length}">${cfg.options.map(option=>`<div><b>${esc(option.value)}</b>${option.label?`<span>${scaleLabel(option.label)}</span>`:''}</div>`).join('')}</div></div>`;}
 function questionnaireOptions(question,cfg,answers){return `<div class="study-response-options" style="--option-count:${cfg.options.length}">${cfg.options.map(option=>`<label class="study-response"><input type="radio" name="${question.id}" value="${esc(option.value)}" aria-label="${esc(String(option.value)+(option.label&&String(option.value)!==option.label?' '+option.label:''))}" ${answers[question.id]===option.value?'checked':''} required><span class="study-response-value">${esc(option.value)}</span>${option.label&&String(option.value)!==option.label?`<span class="study-response-label">${esc(option.label)}</span>`:''}</label>`).join('')}</div>`;}
-function questionnaireEndpoints(cfg){const first=cfg.options[0],last=cfg.options.at(-1);return `<div class="study-scale-endpoints" aria-hidden="true"><span>${esc(first.value)} ${esc(first.label)}</span><span>${esc(last.value)} ${esc(last.label)}</span></div>`;}
+function questionnaireEndpoints(cfg){const first=cfg.options[0],last=cfg.options[cfg.options.length-1];return `<div class="study-scale-endpoints" aria-hidden="true"><span>${esc(first.value)} ${esc(first.label)}</span><span>${esc(last.value)} ${esc(last.label)}</span></div>`;}
 function renderQuestionnaire(){
  if(s.stage==='psychological_ownership'&&!ownershipTargetValid())return renderRecipeError();
  const cfg=studyConfig(),step=s.flow_steps[s.stage],graphics=s.stage==='visual_difference';
@@ -380,13 +380,13 @@ function renderSelfAssessment(){
  if(step.source_version&&step.source_version!==SELF_ESTIMATE_VERSION){app.innerHTML='<section class="card"><h2>自我评估版本需要核对</h2><p role="alert">原有作答会保留，请联系研究者。</p></section>';return;}
  step.placeholder=false;step.source_version=SELF_ESTIMATE_VERSION;step.status='in_progress';step.item_ids=['q1'];step.score=null;step.response_format={type:'single_choice',values:[...SELF_ESTIMATE_OPTIONS]};
  const answer=step.draft?.q1||step.responses?.q1||s.self_estimate||'';
- app.innerHTML=`<section class="card self-assessment"><h2 id="selfEstimateHeading">你觉得自己刚才能答对几道题？</h2><form id="selfEstimateForm" aria-labelledby="selfEstimateHeading" novalidate><fieldset class="self-estimate-options" aria-labelledby="selfEstimateHeading">${SELF_ESTIMATE_OPTIONS.map(value=>`<label><input type="radio" name="q1" value="${value}" ${answer===value?'checked':''} required><span>${value.replaceAll('-', '–')}</span></label>`).join('')}</fieldset><p id="selfEstimateError" class="error" role="alert"></p><div class="buttons"><button type="submit">提交并继续</button><button type="button" class="ghost" data-do="exit">退出流程</button></div></form></section>`;
+ app.innerHTML=`<section class="card self-assessment"><h2 id="selfEstimateHeading">你觉得自己刚才能答对几道题？</h2><form id="selfEstimateForm" aria-labelledby="selfEstimateHeading" novalidate><fieldset class="self-estimate-options" aria-labelledby="selfEstimateHeading">${SELF_ESTIMATE_OPTIONS.map(value=>`<label><input type="radio" name="q1" value="${value}" ${answer===value?'checked':''} required><span>${value.split('-').join('–')}</span></label>`).join('')}</fieldset><p id="selfEstimateError" class="error" role="alert"></p><div class="buttons"><button type="submit">提交并继续</button><button type="button" class="ghost" data-do="exit">退出流程</button></div></form></section>`;
  document.getElementById('selfEstimateForm').addEventListener('change',e=>{if(e.target.name==='q1'&&SELF_ESTIMATE_OPTIONS.includes(e.target.value)){step.draft={q1:e.target.value};document.getElementById('selfEstimateError').textContent='';persist();}});
  document.getElementById('selfEstimateForm').addEventListener('submit',e=>{e.preventDefault();const value=new FormData(e.target).get('q1');if(!SELF_ESTIMATE_OPTIONS.includes(value)){document.getElementById('selfEstimateError').textContent='请选择后继续。';return;}step.responses={q1:value};step.draft={q1:value};step.submitted_at=new Date().toISOString();s.self_estimate=value;emit('self_assessment_submitted',{source_version:SELF_ESTIMATE_VERSION,response:value});advanceFlow();window.scrollTo({top:0,left:0,behavior:'auto'});});
 }
 function relevantKey(){return s.difficulty==='basic'?[1,3]:[1,2,3]}
 function ruleOptions(){return [{id:'condition',label:'蓝铃叶和珊瑚枝的搭配会改变效果，过量也可能不利。'},{id:'three',label:'蓝铃叶、星冠蕨、珊瑚枝共同决定结果，某些数量组合会产生不同效果。'},{id:'more',label:'五种植物都是越多越好。'},{id:'total',label:'只由五种植物的总份数决定。'},{id:'unknown',label:'我仍不确定。'}]}
-function ruleLabel(text){let label=esc(text);for(const food of foods)label=label.replaceAll(food.name,`<span class="food">${food.icon} ${food.name}</span>`);if(text.startsWith('五种植物')||text.startsWith('只由五种植物'))label='<span aria-hidden="true">'+foods.map(f=>f.icon).join(' ')+'</span> '+label;return label}
+function ruleLabel(text){let label=esc(text);for(const food of foods)label=label.split(food.name).join(`<span class="food">${food.icon} ${food.name}</span>`);if(text.startsWith('五种植物')||text.startsWith('只由五种植物'))label='<span aria-hidden="true">'+foods.map(f=>f.icon).join(' ')+'</span> '+label;return label}
 function renderTest(){const t=s.tests;const step=t.phase;let form='';if(step==='prediction')form=`<h3>判断4份新食谱</h3><p>每一题都从20只开始。请判断喂完后，小动物是增加、减少还是不变。</p>${testRecipes.map((x,i)=>`<div class="test-row"><label>食谱${i+1}</label>${foodCards(x,false)}<div class="choices">${['增加','减少','不变','不确定'].map(a=>`<label><input type="radio" name="q${i}" value="${a}" required>${a}</label>`).join('')}</div></div>`).join('')}`;
  else if(step==='relevance')form=`<h3>判断哪些植物会影响结果</h3><p>请分别判断；不确定可以如实选择。</p>${foods.map((f,i)=>`<div class="test-row"><label>${f.icon} ${f.name}</label><select name="r${i}" required><option value="">请选择</option><option>有影响</option><option>没有影响</option><option>不确定</option></select></div>`).join('')}`;
  else form=`<h3>选择你认为最符合观察的规律</h3><div class="test-row">${ruleOptions().map(o=>`<label class="rule-option"><input type="radio" name="rule" value="${o.id}" required><span>${ruleLabel(o.label)}</span></label>`).join('')}</div>`;

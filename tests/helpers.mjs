@@ -31,7 +31,7 @@ export const tick=()=>new Promise(resolve=>setTimeout(resolve,15));
 export async function settle(predicate){for(let i=0;i<80;i++){if(predicate())return;await tick();}throw new Error('Timed out waiting for expected UI state');}
 export function browser(name,fetcher,{url='https://huangrui1008-collab.github.io/psych-exp/',session={},local={},mediaMatch=null,cloud=false,newRelease=false,parentWindow=null}={}) {
   const errors=[];const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));
-  const html=fs.readFileSync(new URL('../'+name+'.html',import.meta.url),'utf8').replace(/<script[^>]+src=[^>]+><\/script>/g,'');
+  const html=fs.readFileSync(new URL('../'+name+'.html',import.meta.url),'utf8').replace(/<script data-startup>[\s\S]*?<\/script>/g,'').replace(/<script[^>]+src=[^>]+><\/script>/g,'');
   const dom=new JSDOM(html,{url,runScripts:'dangerously',virtualConsole:vc});const w=dom.window;
   if(parentWindow)Object.defineProperty(w,'parent',{value:parentWindow});
   w.fetch=fetcher;w.AbortSignal=AbortSignal;w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};

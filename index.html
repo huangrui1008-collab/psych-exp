@@ -20,26 +20,140 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 @media(max-width:720px){.grid,.groups,.settings{grid-template-columns:1fr}.card{padding:16px}.plants{gap:5px}.plant{padding:7px 2px}.plant b{font-size:11px}.plant .icon{font-size:24px}.plant input{width:43px}.questions{grid-template-columns:1fr}.creatures{gap:2px}.critter{font-size:15px;width:22px;height:22px;line-height:22px}header h1{font-size:17px}}
 header small{color:#e0eee7;opacity:1}[hidden]{display:none!important}.preview-links a{color:#fff;margin-left:12px;font-size:13px}#gameConnection{max-width:1024px;margin:18px auto}#gameLoginForm label{display:block}#gameLoginForm input{padding:9px;border:1px solid #b8cabb;border-radius:7px;max-width:100%}
 </style>
-<link rel="preload" as="image" href="assets/sub/sub-green.png">
-<link rel="preload" as="image" href="assets/sub/sub-yellow.png">
 <link rel="preload" as="image" href="assets/sub/sub-green-icon.png">
 <link rel="preload" as="image" href="assets/sub/sub-yellow-icon.png">
-<link rel="stylesheet" href="participant.css?v=stage-survey-v2">
+<link rel="preload" as="style" href="participant.css?v=stage-survey-v2">
+<link rel="preload" as="script" href="alien-zoo.js?v=mobile-20270101">
 </head>
 <body>
 <header><div><h1>外星饲养站</h1><small>Alien Zoo</small></div></header>
 <details class="card" id="gameConnection" hidden><summary>真实AI连接说明</summary><p>游戏使用服务器连接的真实AI，两组均可输入文字连续对话，无需研究者密码。密钥只保存在服务器。A组可获取完整食谱，B组获得分析线索和反馈。连接失败时显示重试提示，不使用模拟回复。</p></details>
-<main id="app"></main>
+<main id="app">
+  <section class="card" id="loadingCard" aria-live="polite">
+    <h2 id="loadingTitle">正在加载游戏…</h2>
+    <p id="loadingHint">请稍候，加载完成后会自动进入。</p>
+    <button id="retryLoad" type="button" hidden>重新加载</button>
+    <noscript>请启用 JavaScript 后刷新页面。</noscript>
+  </section>
+</main>
 <p id="participantSession" class="participant-session" aria-live="polite"></p>
 <p id="cloudSaveStatus" class="cloud-save-status" role="status" aria-live="polite"></p>
 <!-- Adaptation of Alien Zoo; source, authors and CC BY 4.0 attribution retained in README.md. -->
 <div class="toast" id="toast" role="status"></div>
-<script src="supabase/functions/alien-data/consultation.js?v=stage-survey-v2" defer></script>
-<script src="config.js?v=20261208-cloud" defer></script>
-<script src="consent-material.js?v=20261220-log" defer></script>
-<script src="alien-cloud.js?v=20261220-log" defer></script>
-<script src="study2-scales.js?v=20261208-formal" defer></script>
-<script src="ownership-view.js?v=20261208" defer></script>
-<script src="alien-zoo.js?v=formal-20270101" defer></script>
+<script data-startup>
+// Keep the recovery screen usable even if an external file never loads or parses.
+(function () {
+  'use strict';
+  var card = document.getElementById('loadingCard');
+  var title = document.getElementById('loadingTitle');
+  var hint = document.getElementById('loadingHint');
+  var retry = document.getElementById('retryLoad');
+  var slow = setTimeout(function () {
+    show('加载时间较长', '可以继续等待，或检查网络后重新加载。');
+  }, 10000);
+  retry.onclick = function () { location.reload(); };
+
+  function show(message, detail) {
+    clearTimeout(slow);
+    if (!card.parentNode) return;
+    title.textContent = message;
+    hint.textContent = detail;
+    retry.hidden = false;
+  }
+  function unsupported() {
+    show('当前浏览器无法运行游戏', '若尚未开始，请用手机自带浏览器或最新版 Chrome 打开。若已开始，请保留当前页面并联系研究者。');
+  }
+  if (!window.Promise || !window.fetch || !window.AbortController || !window.AbortSignal ||
+      !window.crypto || !crypto.getRandomValues || !window.URLSearchParams) {
+    unsupported();
+    return;
+  }
+  var reviewing = new URLSearchParams(location.search).get('review') === '1';
+  if (!reviewing) {
+    try {
+      var probe = 'az-storage-check-' + crypto.getRandomValues(new Uint32Array(1))[0];
+      localStorage.setItem(probe, '1');
+      if (localStorage.getItem(probe) !== '1') throw Error('Storage unavailable');
+      localStorage.removeItem(probe);
+    } catch (error) {
+      show('当前浏览器无法保存进度', '请允许本网站存储数据后重新加载。若尚未开始，可用手机自带浏览器打开。若已开始，请勿清除浏览器数据。');
+      return;
+    }
+  }
+
+  // Older mobile WebViews may provide secure random bytes but no randomUUID.
+  try {
+    if (!crypto.randomUUID) crypto.randomUUID = function () {
+      var bytes = crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 15) | 64;
+      bytes[8] = (bytes[8] & 63) | 128;
+      var id = '';
+      for (var i = 0; i < bytes.length; i++) {
+        if (i === 4 || i === 6 || i === 8 || i === 10) id += '-';
+        id += ('0' + bytes[i].toString(16)).slice(-2);
+      }
+      return id;
+    };
+    if (!AbortSignal.timeout) AbortSignal.timeout = function (ms) {
+      var controller = new AbortController();
+      setTimeout(function () { controller.abort(); }, ms);
+      return controller.signal;
+    };
+    if (!Object.hasOwn) Object.hasOwn = function (obj, key) {
+      return Object.prototype.hasOwnProperty.call(obj, key);
+    };
+  } catch (error) { unsupported(); return; }
+
+  // Retry only failed downloads, never re-run an executed script or a session request.
+  function load(url, css) {
+    return new Promise(function (resolve, reject) {
+      function attempt(second) {
+        var node = document.createElement(css ? 'link' : 'script');
+        var src = url + (second ? '&retry=' + Date.now() : '');
+        node.onload = resolve;
+        node.onerror = function () {
+          if (second) { reject('network'); return; }
+          node.remove();
+          setTimeout(function () { attempt(true); }, 450);
+        };
+        if (css) { node.rel = 'stylesheet'; node.href = src; }
+        else node.src = src;
+        document.head.appendChild(node);
+      }
+      attempt(false);
+    });
+  }
+  var scriptFailed = false;
+  function failed(event) {
+    if (event.filename && event.filename.indexOf(location.origin + '/') === 0) scriptFailed = true;
+  }
+  window.addEventListener('error', failed);
+  var cloud = load('config.js?v=20261208-cloud').then(function () {
+    if (!APP_CONFIG.STAGE_GOALS && !reviewing && !APP_CONFIG.ALIEN_DATA_API_BASE) throw Error('Missing data endpoint');
+    return load('alien-cloud.js?v=mobile-20270101');
+  });
+  Promise.all([
+    load('participant.css?v=stage-survey-v2', true),
+    load('supabase/functions/alien-data/consultation.js?v=stage-survey-v2'),
+    cloud,
+    load('consent-material.js?v=20261220-log'),
+    load('study2-scales.js?v=20261208-formal'),
+    load('ownership-view.js?v=20261208')
+  ]).then(function () {
+    if (scriptFailed || !window.AlienStudy || !window.AlienStudy.student ||
+        typeof STUDY2_CONSENT === 'undefined' || typeof STUDY2_SCALES === 'undefined' ||
+        (!APP_CONFIG.STAGE_GOALS && !reviewing && !window.AlienCloud)) throw Error('Incomplete startup');
+    return load('alien-zoo.js?v=mobile-20270101');
+  }).then(function () {
+    clearTimeout(slow);
+    window.removeEventListener('error', failed);
+    if (card.parentNode) unsupported();
+  }).catch(function (error) {
+    window.removeEventListener('error', failed);
+    if (error === 'network') show('游戏加载未完成', '请检查网络后重新加载，无需清除浏览器数据。');
+    else unsupported();
+  });
+})();
+</script>
 </body>
 </html>
