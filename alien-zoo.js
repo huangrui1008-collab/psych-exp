@@ -11,7 +11,13 @@ if(!study?.student&&document.querySelector('script[src*="consultation.js"]')){
  throw Error('Missing study definition');
 }
 let STAGES=APP_CONFIG.STAGE_GOALS||study?.phases||null;
-const VERSION='0.6.0', SESSION_KEY=(PREVIEW?'az-stage-v1-session-':'az-flow-v1-session-')+(entryGroup||'random'), SETTINGS_KEY='az-preview-v06-settings', LIMIT=10, START=20, TARGET=55;
+// Keep pilot tabs, pending uploads and assignments separate from the formal run.
+// The collection key stays stable across future UI and questionnaire releases.
+const FORMAL=!!study&&!PREVIEW&&!!APP_CONFIG.ALIEN_DATA_API_BASE;
+const ENTRY=entryGroup||'random', PREVIOUS_SESSION_KEY='az-flow-v1-session-'+ENTRY;
+const SESSION_KEY=FORMAL?'az-flow-v1-session-formal-20270101-'+ENTRY:PREVIEW?'az-stage-v1-session-'+ENTRY:PREVIOUS_SESSION_KEY;
+const ASSIGNMENT_KEY=FORMAL?'az-formal-20270101-assigned-mode':'az-v06-assigned-mode';
+const VERSION='0.6.0', SETTINGS_KEY=FORMAL?'az-formal-20270101-settings':'az-preview-v06-settings', LIMIT=10, START=20, TARGET=55;
 const FLOW_VERSION='alien-zoo-flow-v1';
 const SELF_ESTIMATE_OPTIONS=['0-2题','3-5题','6-8题','9-10题'], SELF_ESTIMATE_VERSION='self-estimate-four-bands-v1';
 const FLOW_STEPS=[['consent','知情同意'],['ai_literacy','AI素养'],['feeding_game','喂养游戏'],['independent_test','独立测试'],['self_assessment','自我评估'],['manipulation_check','AI使用行为'],['agency','代理感'],['visual_difference','图形找不同'],['psychological_ownership','心理所有权'],['learning_gain','学习获得感']].map(([id,label])=>({id,label,placeholder:false}));
@@ -69,12 +75,26 @@ document.getElementById('gameConnection').hidden=!isManaging;
 function resolveAssignment(){
  if(!validEntry)return null;if(reviewRequested)return entryGroup==='B'?'augmentation':'delegation';
  if(entryGroup)return entryGroup==='A'?'delegation':'augmentation';
- const key='az-v06-assigned-mode',saved=s?.mode||localStorage.getItem(key);
+ const key=ASSIGNMENT_KEY,saved=s?.mode||localStorage.getItem(key);
  const mode=['delegation','augmentation'].includes(saved)?saved:(crypto.getRandomValues(new Uint32Array(1))[0]<2147483648?'delegation':'augmentation');
  localStorage.setItem(key,mode);return mode;
 }
 function loadSettings(){if(reviewRequested)return {...defaults};try{return {...defaults,...JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}'),apiBase:defaults.apiBase,aiMode:'real'}}catch{return {...defaults}}}
-function loadSession(){if(reviewRequested)return null;try{const v=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');if(v?.version!==VERSION)return null;v.chatHistory=v.chatHistory||[];for(const message of v.chatHistory)if(message.status==='pending')message.status='failed';
+function sessionStorageKey(){
+ if(!FORMAL||localStorage.getItem(SESSION_KEY)!==null)return SESSION_KEY;
+ // Only sessions registered between the cloud clean-up and this rollout can
+ // continue from the old key. No pilot used the student survey release.
+ const raw=localStorage.getItem(PREVIOUS_SESSION_KEY);
+ if(!raw)return SESSION_KEY;
+ const old=JSON.parse(raw);
+ if(old?.kind!=='alien-zoo'||old.version!==VERSION||old.release!=='stage-survey-v2'||
+    !old.id||!(Date.parse(old.createdAt)>=Date.parse('2027-01-01T15:14:24Z')))return SESSION_KEY;
+ const registration=JSON.parse(localStorage.getItem('az-cloud-v1-credential-'+old.id)||'null');
+ if(!registration?.registered||!registration.token)return SESSION_KEY;
+ try{localStorage.setItem(SESSION_KEY,raw);}catch{return PREVIOUS_SESSION_KEY;}
+ return SESSION_KEY;
+}
+function loadSession(){if(reviewRequested||!validEntry)return null;try{const v=JSON.parse(localStorage.getItem(sessionStorageKey())||'null');if(v?.version!==VERSION)return null;v.chatHistory=v.chatHistory||[];for(const message of v.chatHistory)if(message.status==='pending')message.status='failed';
  return v}catch{return null}}
 function persist(){
  if(reviewRequested)return;
@@ -106,7 +126,7 @@ function exitOrigin(){if(s?.stage!=='exited')return null;const from=s.exit_info?
 function locked(reason){if(s?.consent?.decision==='declined'){app.innerHTML='<section class="card lock"><h2>您未同意参与</h2><p>本次任务已停止，您可以关闭页面。</p><button type="button" class="ghost" data-do="recover-exit">返回知情同意</button></section>';return;}const recoverable=!!exitOrigin();app.innerHTML=`<section class="card lock"><h2>本次任务已结束</h2><p>${esc(reason)}</p>${recoverable?'<p>如果是误操作，可继续原任务，已保存的内容会保留。如果决定退出，直接关闭页面即可。</p><button data-do="recover-exit">误退出，继续原任务</button>':''}${isManaging?'<a href="researcher.html">返回研究者工作台</a><button class="secondary" data-do="reset">重置本机记录</button>':''}</section>`;}
 function recoverExit(){const from=exitOrigin();if(!from)return;if(pending){showToast('上一条AI请求正在结束，请稍后再继续。');return}const exitEvent=[...(s.events||[])].reverse().find(e=>e.type==='session_exited');const resumedAt=new Date().toISOString();s.interruptions=s.interruptions||[];s.interruptions.push({from,exited_at:s.exit_info?.at||exitEvent?.time||null,resumed_at:resumedAt,kind:'participant_resumed_after_exit'});s.stage=from;s.flow_status=from==='done'?'walkthrough_complete_with_placeholders':'in_progress';if(s.flow_steps?.[s.flow_current]&&from!=='done'){s.flow_steps[s.flow_current].status=s.flow_steps[s.flow_current].placeholder?'placeholder_in_progress':'in_progress';s.flow_steps[s.flow_current].exited_at=null;}for(const m of s.chatHistory||[])if(m.status==='pending')m.status='failed';emit('session_resumed_after_exit',{restored_stage:from,exited_at:s.exit_info?.at||exitEvent?.time||null});s.exit_info=null;render();}
 function makeSession(mode){return {version:VERSION,kind:'alien-zoo',release:PREVIEW?'stage-v4-preview':study?.release||'2026.12.20',is_test:!!reviewRequested||!window.AlienCloud||isManaging,entry_mode:entryGroup?'fixed':'random',id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),mode,createdAt:new Date().toISOString(),stage:'play',difficulty:settings.difficulty,aiMode:settings.aiMode,apiBase:settings.apiBase,timed:settings.timed,pack:START,lastDelta:null,rounds:[],history:[],events:[],draft:[0,0,0,0,0],...(mode==='augmentation'?{recipeSelection:{version:'b-selection-context-v1',selected:[false,false,false,false,false]}}:{}),goal:null,ai:null,aiSeen:false,aiAcknowledged:false,chatHistory:[],chatDraft:'',chatError:'',adoptedMessageId:null,roundStarted:Date.now(),tests:null}}
-async function start(){if(reviewRequested&&!reviewAccess)return;if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem('az-v06-assigned-mode',assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;if(reviewAccess){s.entry_mode='review';s.review_only=true;s.test_label='researcher-review';}s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
+async function start(){if(reviewRequested&&!reviewAccess)return;if(s)return render();if(cloudStarting)return;let candidate=makeSession(assignedMode);if(window.AlienCloud){cloudStarting=true;try{const registered=await window.AlienCloud.begin(candidate.id,entryGroup?'fixed':'random',entryGroup||undefined);assignedMode=registered.group==='A'?'delegation':'augmentation';candidate=makeSession(assignedMode);candidate.id=registered.pid;if(!entryGroup)localStorage.setItem(ASSIGNMENT_KEY,assignedMode);}catch(error){showToast(error.message||'数据保存服务尚未接通，请重试。');return;}finally{cloudStarting=false;}}s=candidate;if(reviewAccess){s.entry_mode='review';s.review_only=true;s.test_label='researcher-review';}s.flow_version=FLOW_VERSION;s.flow_status='in_progress';s.flow_steps=Object.fromEntries(FLOW_STEPS.map(x=>[x.id,{label:x.label,placeholder:x.placeholder,status:'pending',entered_at:null,exited_at:null,responses:null,score:null,...(!x.placeholder?{data_ref:x.id==='feeding_game'?'rounds':x.id==='independent_test'?'tests':x.id}:{})}]));s.consent={obtained:false,status:'awaiting_decision',material_version:typeof STUDY2_CONSENT==='undefined'?null:STUDY2_CONSENT.version};emit('session_start',{mode:assignedMode,settings:{difficulty:s.difficulty,aiMode:s.aiMode},flow_version:FLOW_VERSION});enterFlow('consent');render()}
 function startRound(){s.draft=[0,0,0,0,0];if(s.mode==='augmentation')s.recipeSelection={version:'b-selection-context-v1',selected:[false,false,false,false,false]};s.goal=null;s.ai=null;s.aiSeen=false;s.aiAcknowledged=false;s.roundStarted=Date.now();s.stage='play';s.chatError='';s.adoptedMessageId=null;s.selfDecideRound=null;emit('round_open');render()}
 function rowPopulationChange(row){return row&&Number.isFinite(row.before)&&Number.isFinite(row.after)?row.after-row.before:row?.delta??null;}
 function populationChange(){if(reviewAccess&&s?.stage==='feedback'&&!s.rounds.length)return 0;return s?.rounds?.length?rowPopulationChange(s.rounds.at(-1)):s?.lastDelta??null;}

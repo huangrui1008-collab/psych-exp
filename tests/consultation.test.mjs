@@ -77,6 +77,10 @@ for(const group of ['A','B'])test('random '+group+' production flow: archive, re
   assert.deepEqual(errors,[]);
   await settle(()=>el("#cloudSaveStatus").textContent.includes("本次数据已保存到云端"));
   const record=row().record;
+  const completedLocal=Object.fromEntries(Object.entries(b.w.localStorage));b.close();b=open(completedLocal);
+  assert.equal(el('[data-do=start]'),null);
+  assert.match(el('#app').textContent,/本次任务已完成/);
+  assert.equal(f.rows.size,1);
   assert.equal(record.is_test,false);
   assert.equal(record.flow_steps.consultation.branch,branch);
   assert.deepEqual(record.flow_steps.consultation.responses,{choices:[choice,'other'],other:'补充理由',student_status:student});
